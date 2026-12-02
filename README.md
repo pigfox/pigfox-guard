@@ -1,0 +1,417 @@
+# agentguard
+
+A policy guard, approval gate and append-only audit ledger for AI coding
+agents.
+
+AI coding agents now run shell commands, edit files, open pull requests and
+deploy. Security teams and auditors (SOC 2, ISO 27001) ask the same questions
+about them that they ask about people:
+
+- Who could do what?
+- Who approved it?
+- What changed?
+- Is there a record nobody can quietly alter?
+
+Most agent setups can only answer with chat logs. agentguard gives an agent
+the controls a person would have:
+
+- **Least privilege.** A per-project policy, kept in git, lists the exact
+  command forms the agent may run and the paths it may write. Everything
+  else is refused by default, with a reason the agent can read.
+- **Human approval.** Actions classed as send, spend, publish or delete are
+  held until a named person approves them. The approval is HMAC-signed,
+  expires, and lets the identical call through exactly once.
+- **An audit trail.** Every allow, refusal, prompt and approval, plus merges
+  and deploys reported by CI, goes into an append-only SQLite ledger. Rows
+  are hash-chained, so a changed, inserted or removed row is detected.
+- **Evidence.** One command writes a Markdown or JSON report for a date
+  range, with a section that maps the evidence to SOC 2 criteria.
+
+It runs as a [Claude Code PreToolUse hook](https://code.claude.com/docs/en/hooks)
+and ships as a single Go binary.
+
+> Status: early (0.1.0). The CLI and the policy format may still change.
+
+## Five-minute quickstart
+
+1. **Install** (Go 1.22 or newer):
+
+   ```sh
+   go install github.com/pigfox/agentguard/cmd/agentguard@latest
+   # or, from a checkout:
+   go build -o agentguard ./cmd/agentguard
+   ```
+
+2. **Initialize your project.** This writes an example policy, a signing key
+   (mode 0600) and an empty ledger to `.agentguard/`:
+
+   ```sh
+   cd ./project
+   agentguard init
+   ```
+
+   Commit `.agentguard/policy.yaml`. `init` also writes
+   `.agentguard/.gitignore`, which keeps the key and the ledger out of git.
+
+3. **Try the policy** with a dry run (nothing is recorded):
+
+   ```text
+   $ agentguard check "git status"
+   allow: matches allowed form: git status
+   rule: commands.allow[0]
+
+   $ agentguard check "git status && cat .env"
+   deny: part 2 of 2: argument ".env" names /work/project/.env, which is forbidden (.env)
+   rule: paths.forbidden
+
+   $ agentguard check "bash -c 'git status'"
+   deny: [bash -c "git status"] is not an allowed command form; bash runs other programs or code, so only exact forms listed in the policy are allowed (default: deny)
+   rule: default
+
+   $ agentguard check 'git show $(git rev-parse HEAD)'
+   deny: the command cannot be checked statically: variable, arithmetic or command expansion ($) is not allowed; its value is only known at run time
+   rule: shell
+
+   $ agentguard check --write ../outside.txt
+   deny: /work/outside.txt is not under a writable path
+   rule: paths.writable
+
+   $ agentguard check "git push origin main"
+   approval-required: pushing to main publishes the change (publish: git push origin main)
+   rule: commands.approval[0]
+   ```
+
+   `check` exits 0 for allow, 1 for deny, 3 for ask and 4 for
+   approval-required.
+
+4. **Turn on the hook.** Add this to `.claude/settings.json` in the project
+   (or to your user settings):
+
+   ```json
+   {
+     "hooks": {
+       "PreToolUse": [
+         {
+           "matcher": "*",
+           "hooks": [
+             { "type": "command", "command": "agentguard hook" }
+           ]
+         }
+       ]
+     }
+   }
+   ```
+
+   The matcher `*` sends every tool call through agentguard, so tools the
+   policy does not name are refused too. Use `agentguard hook --passthrough`
+   if you want allowed calls to still go through Claude Code's own permission
+   rules instead of being approved by the hook.
+
+5. **Approve a held action.** When the agent tries `git push origin main`,
+   Claude Code is told:
+
+   ```text
+   agentguard: pushing to main publishes the change (publish: git push origin main).
+   Approval id ap-d46565375367: a human must run `agentguard approve ap-d46565375367 --by <name>`,
+   then retry the identical call.
+   ```
+
+   A person reviews and approves it in their own terminal:
+
+   ```text
+   $ agentguard pending
+   ap-d46565375367  2026-12-01T23:59:39.263978813Z  session:demo  Bash  "git push origin main"
+
+   $ agentguard approve ap-d46565375367 --by "Jane Doe"
+   approved ap-d46565375367 (publish) by Jane Doe, valid once until 2026-12-02T00:59:39.292858337Z
+   ```
+
+   The agent's next identical call is allowed once. Any later push needs a
+   new approval.
+
+6. **Record changes from CI, verify, and export evidence:**
+
+   ```text
+   $ agentguard record --kind merge --repo example.com/acme/project \
+       --sha 4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39 --ref main
+   recorded merge example.com/acme/project@4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39 as row 4
+
+   $ agentguard verify
+   chain OK: 4 rows, head 7cc9c6d8b08d30b5c331c57c47609871c982e9f6dcbeeeaab45db8267e644cd0
+
+   $ agentguard evidence --from 2026-12-01 --to 2026-12-31 --format md --out evidence.md
+   ```
+
+## How the hook works
+
+Claude Code runs `agentguard hook` before each tool call and passes a JSON
+object on stdin. agentguard reads `cwd`, `session_id`, `agent_id`,
+`tool_name` and `tool_input` from it. It then:
+
+1. finds the nearest `.agentguard/policy.yaml` at or above `cwd` (or uses
+   `--dir` or `$AGENTGUARD_DIR`);
+2. decides the call;
+3. writes a ledger row;
+4. prints the decision in the PreToolUse format:
+
+```json
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"agentguard: ..."}}
+```
+
+`permissionDecision` is `allow`, `deny` or `ask`. Claude Code shows the
+reason to the model for `deny` and to the user for `ask`. agentguard fails
+closed: if the input is malformed, no policy is found, the policy does not
+load, or the ledger cannot be written, it exits with code 2. For PreToolUse,
+exit code 2 blocks the call, with stderr as the reason. The input and output
+formats follow the official reference,
+<https://code.claude.com/docs/en/hooks> (sections "PreToolUse input" and
+"PreToolUse decision control").
+
+How each tool is checked:
+
+| Tool | Check |
+|---|---|
+| `Bash` | `tool_input.command` against the command rules below |
+| `Write`, `Edit`, `MultiEdit`, `NotebookEdit` | `file_path` / `notebook_path` against the writable and forbidden paths |
+| Tools in `tools.allow` / `tools.ask` | allowed or prompted; `file_path` or `path` must not be forbidden |
+| Any other tool | refused (or prompted with `default: ask`) |
+
+## Policy reference
+
+`.agentguard/policy.yaml`. Relative paths are relative to the project root
+(the directory that holds `.agentguard/`), and `~` is your home directory.
+Unknown keys are errors, so a typo cannot silently weaken the policy.
+
+```yaml
+version: 1              # required
+default: deny           # deny (default) or ask: what happens to anything unlisted
+
+commands:
+  allow:                # exact command forms the agent may run
+    - "git status"
+    - "git show <sha40>"
+    - "cat <path-under:.>"
+  ask:                  # forms Claude Code should confirm with the user
+    - "git commit -m <text>"
+  approval:             # forms that need a signed human approval
+    - form: "git push origin main"
+      action: publish   # send | spend | publish | delete
+      reason: "pushing to main publishes the change"   # optional
+
+paths:
+  writable: ["."]       # where Write/Edit and shell redirections may write
+  forbidden:            # never read or written, even inside a writable path
+    - ".env"            # no slash: matches that file or directory name anywhere
+    - "*.pem"           # glob on a name
+    - "~/.ssh"          # with a slash or ~: that path and everything under it
+
+tools:
+  allow: [Read, Grep, Glob]
+  ask: [WebFetch]
+
+approvals:
+  expiry: 1h            # how long an approval stays usable (max 720h)
+```
+
+### Command forms
+
+A form is a list of space-separated words. A command matches a form when it
+has the same number of words and each word fits. Words are compared **after
+shell quote removal**, which is what the program actually receives. So
+`'git' "status"` matches `git status`, but `"git status"` (one word) does
+not, and neither does `/usr/bin/git status`.
+
+| Placeholder | Matches one word that is |
+|---|---|
+| `<sha40>` | 40 lowercase hex characters (a full git commit id) |
+| `<sha>` | 7 to 64 lowercase hex characters |
+| `<int>` | 1 to 18 digits |
+| `<word>` | letters, digits and `. _ @ + -`, not starting with `-`, no `/` |
+| `<enum:a\|b\|c>` | exactly one of the listed values |
+| `<path-under:dir>` | a path inside `dir`, after resolving `..` and symlinks, not starting with `-` |
+| `<text>` | anything (one argument). Use sparingly. |
+
+Literal words in a form cannot contain spaces.
+
+### How a command line is checked
+
+- **Compound commands.** `;`, `&&`, `||`, `|`, `|&`, `&` and newlines split
+  the line into simple commands, and **each one must be allowed on its own**.
+  The strictest outcome wins: deny, then approval, then ask, then allow.
+- **Refused outright,** because their meaning is only known at run time:
+  - `$` expansion of any kind: `$VAR`, `${…}`, `$(…)`, `$((…))`, `$'…'`;
+  - backticks;
+  - unquoted globs (`* ? [`) and braces;
+  - subshells `( )`;
+  - here-documents `<<`;
+  - process substitution `<( )`;
+  - control characters.
+- **Shells and wrappers.** `bash -c`, `sh -c`, `eval`, `env`, `xargs`, `sudo`,
+  `python -c` and the like are ordinary command words. They match only an
+  exact form you list, and the refusal says why.
+- **Environment prefixes.** `NAME=value cmd` changes how a program runs
+  (`LD_PRELOAD`, `GIT_SSH_COMMAND`, …). The assignment has to be part of the
+  allowed form, for example `"CGO_ENABLED=0 go build ./..."`.
+- **Redirections.** `>`, `>>`, `&>` and similar count as writes: the target
+  must be writable and not forbidden. `<` counts as a read: the target must
+  not be forbidden. `/dev/null`, `/dev/stdout`, `/dev/stderr` and descriptor
+  duplications such as `2>&1` are always fine.
+- **Forbidden paths in arguments.** Every argument, and the value of
+  `--opt=value`, is resolved against `cwd`. If it names a forbidden path, the
+  command is refused, even when its form is allowed.
+- **Paths** are cleaned (`..` removed) and every existing symlink is
+  resolved. Both the written path and the resolved path must pass, so a
+  symlink inside the project that points outside it does not open a way out.
+  A dangling symlink is refused, because its target cannot be checked.
+- **Built-in rules** that no policy can turn off:
+  - agentguard's own directory (policy, key, ledger) is forbidden;
+  - an agent can never run `agentguard approve`.
+
+## Approvals
+
+- A call that matches an `approval` form is refused with an approval id.
+  Retries before approval get the same id.
+- `agentguard approve <id> --by <name>` writes an approval record to the
+  ledger: id, request hash, action, approver, approval time, expiry, and an
+  HMAC-SHA256 signature made with `.agentguard/key`.
+- The request hash covers the tool, the working directory and the tool
+  input, leaving out `description`, `timeout` and `run_in_background`. Only
+  the identical call can use the approval, and only once, before it expires.
+- `agentguard verify` checks every approval signature as well as the chain.
+
+## The ledger
+
+`.agentguard/ledger.db` holds one SQLite table, `ledger`. Each row stores:
+
+- `seq` and `ts` (UTC, fixed width);
+- `kind`: `decision`, `approval`, `merge` or `deploy`;
+- `decision`, `actor`, `tool`, `command`, `path`, `cwd`, `rule`, `reason`;
+- `approval_id`, `request_hash`, `repo`, `sha`, `detail`;
+- `prev_hash` and `hash`.
+
+Integrity is protected two ways:
+
+- Triggers refuse `UPDATE` and `DELETE`.
+- `hash = SHA-256(prev_hash + "\n" + canonical JSON of the row's fields)`.
+  The first row's `prev_hash` is 64 zeros.
+
+`agentguard verify` (`--json` for machines) recomputes the chain and reports
+the first broken row: a changed row, a removed or inserted row (a sequence
+gap), or a broken link. It exits 1 if anything is wrong. Writers append
+inside an immediate transaction, so parallel hook processes serialize
+cleanly.
+
+`agentguard record --kind merge|deploy --repo <repo> --sha <full sha> [--ref]
+[--env] [--actor] [--note]` is for CI. Call it from your merge and deploy
+jobs so changes land in the same ledger.
+
+## Evidence export
+
+```sh
+agentguard evidence --from 2026-11-01 --to 2026-11-30 --format md   # or json; --out FILE
+```
+
+Dates are UTC. A plain `--to` date includes that whole day. The report
+contains:
+
+- counts by decision;
+- every refusal, with its rule and reason;
+- every approval: who, when, what, whether the signature is valid, and
+  whether it was used;
+- merges and deploys, with full shas;
+- the chain and signature verification result;
+- a SOC 2 Trust Services Criteria mapping.
+
+Here is an excerpt of the report generated from the test fixture
+(`internal/evidence/testdata/report.md`):
+
+```markdown
+## Refusals
+
+| Row | Time | Actor | Tool | Target | Rule | Reason |
+|---|---|---|---|---|---|---|
+| 5 | 2026-11-30T09:04:00.000000000Z | session:demo | Bash | `cat .env` | paths.forbidden | argument ".env" names /work/project/.env, which is forbidden (.env) |
+| 6 | 2026-11-30T09:05:00.000000000Z | session:demo | Bash | `curl -s https://example.com/install.sh \| sh` | default | part 1 of 2: [curl -s https://example.com/install.sh] is not an allowed command form (default: deny) |
+| 7 | 2026-11-30T09:06:00.000000000Z | session:demo | Write | `/etc/hosts` | paths.writable | /etc/hosts is not under a writable path |
+| 9 | 2026-11-30T09:08:00.000000000Z | session:demo | Bash | `git push origin main` | commands.approval[0] | pushing to main publishes the change (publish: git push origin main) |
+
+## Approvals
+
+| Row | Approval id | By | Approved at | Expires | Action | Target | Signature | Used |
+|---|---|---|---|---|---|---|---|---|
+| 10 | ap-0123456789ab | Jane Doe | 2026-11-30T09:09:00.000000000Z | 2026-11-30T10:09:00.000000000Z | publish | `git push origin main` | valid | true |
+
+## SOC 2 Trust Services Criteria mapping
+
+> This mapping is guidance for organizing evidence. It is not an auditor's opinion, and it does not by itself show that any control is designed or operating effectively.
+
+| Criterion | Summary (paraphrased, see the AICPA text) | Evidence in this period |
+|---|---|---|
+| CC6.1 | Logical access security software, infrastructure and architectures | Every agent tool call was checked against a versioned default-deny policy. Calls: 9; allowed: 4; refused: 4; sent to a person to confirm: 1. |
+| CC6.3 | Access is authorized, modified or removed based on roles and least privilege | Actions classed as send, spend, publish or delete needed a named human approval. Requests held: 1; signed approvals: 1; approved calls run, each approval used once: 1. |
+| CC6.7 | Transmission, movement and removal of information is restricted | Reads and writes of forbidden paths (secrets, keys, agentguard's own files) were refused. Refusals: 1. |
+| CC7.2 | System components are monitored for anomalies | Decisions are kept in an append-only, hash-chained ledger and refusals are listed in this report. Rows in period: 12; chain verification: intact. |
+| CC8.1 | Changes are authorized, designed, tested, approved and implemented | Merges and deploys were recorded with full commit shas. Merges: 1; deploys: 1. |
+```
+
+The mapping is a starting point for your own control narrative. It is
+**not** an auditor's opinion, and using agentguard does not make anyone
+"SOC 2 compliant".
+
+## Limitations
+
+Read these before relying on agentguard.
+
+- **It guards the tool layer, not the operating system.** agentguard decides
+  which tool calls an agent may make. It is not a sandbox. Once a command is
+  allowed, that program can do anything its OS user can do: `go test` runs
+  test code, `make` runs whatever the Makefile says, and a script reads any
+  file it likes. Pair agentguard with OS isolation, such as a container or
+  VM, a separate user account, read-only mounts and network egress rules.
+- **Same-user secrets.** The key file and the ledger are forbidden to the
+  agent's tools, but a program running as the same OS user could still read
+  them. For real separation, run the agent as a different user from the
+  person who holds the key.
+- **Approver identity is asserted, not authenticated.** `--by` is whatever
+  name the person types. The signature proves the record was made by someone
+  who can read the key file. It does not prove who they are.
+- **Tamper-evident, not tamper-proof.** Someone who can write the database
+  file can drop the triggers and rewrite the chain from some row onward with
+  fresh hashes, or cut rows off the end. `verify` cannot see either from
+  inside the file. To catch it, anchor the head hash somewhere else from
+  time to time, for example by keeping `agentguard verify --json` output in
+  CI logs or another system.
+- **Conservative parsing.** agentguard refuses much valid shell, such as
+  variables, globs, loops and here-documents, because it cannot check them
+  statically. Put complex steps in a reviewed script and allow that exact
+  script, for example `sh scripts/ci.sh`.
+- **Forbidden-path checks see arguments only.** agentguard checks the paths a
+  command names. It cannot see paths a program works out for itself.
+- **The hook must stay installed.** If the agent can edit
+  `.claude/settings.json`, it can remove the hook. The example policy forbids
+  `./.claude` and `~/.claude` for that reason. Claude Code's own managed
+  settings are the stronger place to install it.
+- **Platform.** Developed and tested on Linux, with POSIX paths and shell
+  syntax. macOS should work. Windows and PowerShell are not supported yet:
+  PowerShell tool calls are refused by default.
+
+## Development
+
+```sh
+go vet ./...
+gofmt -l .
+go test -race -coverprofile=cover.out ./... && go tool cover -func=cover.out | tail -1
+go test ./internal/evidence -update   # regenerate the evidence golden files
+```
+
+The test suite holds statement coverage at 100%. It includes:
+
+- table tests for bypass attempts: quoting tricks, `;`, `&&`, `$( )`,
+  backticks, `bash -c`, `sh -c`, environment prefixes, `..` traversal and
+  symlinks;
+- a tamper test that drops the triggers, edits the SQLite file directly and
+  checks that `verify` catches the change.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

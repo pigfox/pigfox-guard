@@ -129,6 +129,25 @@ func TestReportGolden(t *testing.T) {
 	}
 }
 
+// The README shows an excerpt of the golden report; keep it in step.
+func TestReadmeExcerpt(t *testing.T) {
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, _ := os.ReadFile(filepath.Join("testdata", "report.md"))
+	_, block, ok := strings.Cut(string(readme), "```markdown\n")
+	block, _, _ = strings.Cut(block, "```\n")
+	if !ok || block == "" {
+		t.Fatal("README has no ```markdown excerpt")
+	}
+	for _, line := range strings.Split(block, "\n") {
+		if line != "" && !strings.Contains(string(report), line+"\n") {
+			t.Errorf("README excerpt line not in testdata/report.md: %s", line)
+		}
+	}
+}
+
 func TestBrokenAndEmpty(t *testing.T) {
 	rows := Fixture(t)
 	rows[2].Reason = "changed"
