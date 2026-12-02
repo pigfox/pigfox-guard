@@ -30,6 +30,8 @@ type Guard struct {
 	Ledger Store
 	Key    []byte
 	Now    func() time.Time
+	// NewID makes approval ids; nil means approval.NewID.
+	NewID func() (string, error)
 }
 
 // Call is one tool call from an agent.
@@ -161,6 +163,9 @@ func (g *Guard) pendingID(h string) (string, error) {
 		if !used {
 			return id, nil
 		}
+	}
+	if g.NewID != nil {
+		return g.NewID()
 	}
 	return approval.NewID()
 }

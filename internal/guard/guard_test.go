@@ -187,6 +187,14 @@ func TestForgedApprovalIgnoredAndFlagged(t *testing.T) {
 	}
 }
 
+func TestCustomID(t *testing.T) {
+	g, _, dir := newGuard(t)
+	g.NewID = func() (string, error) { return "ap-fixed", nil }
+	if r, _ := g.Evaluate(bash(dir, "git push origin main")); r.ApprovalID != "ap-fixed" {
+		t.Errorf("custom id: %+v", r)
+	}
+}
+
 func TestRecord(t *testing.T) {
 	g, _, _ := newGuard(t)
 	sha := strings.Repeat("c", 40)
