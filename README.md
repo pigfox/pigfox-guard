@@ -419,3 +419,7 @@ The test suite holds statement coverage at 100%. It includes:
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+## Author
+
+Built by [Peter Sjölin](https://petersjolin.com) at [Pigfox](https://pigfox.com).
