@@ -387,6 +387,10 @@ Read these before relying on agentguard.
   script, for example `sh scripts/ci.sh`.
 - **Forbidden-path checks see arguments only.** agentguard checks the paths a
   command names. It cannot see paths a program works out for itself.
+- **Search tools.** A search tool such as `Grep` pointed at a directory reads
+  every file below it, forbidden files included. Only the directory itself
+  is checked. If that matters, leave `Grep` out of `tools.allow` or add
+  Claude Code deny rules for those files.
 - **The hook must stay installed.** If the agent can edit
   `.claude/settings.json`, it can remove the hook. The example policy forbids
   `./.claude` and `~/.claude` for that reason. Claude Code's own managed
