@@ -148,6 +148,9 @@ func TestInitErrors(t *testing.T) {
 		t.Errorf("key write fails: %+v", r)
 	}
 	if r := run("", "init", "--dir", ro("ro3", PolicyFile, KeyFile)); r.code != 1 {
+		t.Errorf(".gitignore write fails: %+v", r)
+	}
+	if r := run("", "init", "--dir", ro("ro4", PolicyFile, KeyFile, ".gitignore")); r.code != 1 {
 		t.Errorf("ledger create fails: %+v", r)
 	}
 }

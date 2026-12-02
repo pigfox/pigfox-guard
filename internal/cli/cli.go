@@ -222,6 +222,12 @@ func cmdInit(e env, args []string) int {
 	} else {
 		fmt.Fprintln(e.stdout, "wrote", key, "(mode 0600)")
 	}
+	ignore := filepath.Join(state, ".gitignore")
+	if _, err := os.Stat(ignore); err != nil {
+		if err := os.WriteFile(ignore, []byte("# Only policy.yaml belongs in git.\nkey\nledger.db\nledger.db-*\n"), 0o644); err != nil {
+			return fail(e, err)
+		}
+	}
 	l, err := ledger.Open(filepath.Join(state, LedgerFile))
 	if err != nil {
 		return fail(e, err)

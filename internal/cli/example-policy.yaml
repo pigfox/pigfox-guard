@@ -46,12 +46,16 @@ paths:
     - "."
   # Never read or written by an agent, even inside a writable path. Entries
   # without a slash match a file or directory name anywhere ("*.pem").
-  # agentguard's own directory is always forbidden.
+  # agentguard's own directory is always forbidden. Forbid the Claude Code
+  # settings too (see the last two entries), so an agent cannot edit the
+  # hook away.
   forbidden:
     - ".env"
     - "*.pem"
     - "~/.ssh"
     - "~/.aws"
+    - "./.claude"
+    - "~/.claude"
 
 tools:
   # Other Claude Code tools that are allowed (forbidden paths still apply
