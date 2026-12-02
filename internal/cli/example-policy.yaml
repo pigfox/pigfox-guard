@@ -1,0 +1,63 @@
+# agentguard policy. Keep this file in git so policy changes are reviewed
+# like any other change. Anything not listed here is refused (default: deny).
+version: 1
+default: deny
+
+commands:
+  # Exact command forms an agent may run. Words are compared after shell
+  # quote removal; placeholders match one argument each:
+  #   <sha40>            40 lowercase hex characters (a full git commit id)
+  #   <sha>              7 to 64 lowercase hex characters
+  #   <int>              digits
+  #   <word>             letters, digits and . _ @ + - (no slash, no leading -)
+  #   <enum:a|b|c>       one of the listed values
+  #   <path-under:dir>   a path inside dir (relative to the project root),
+  #                      checked after resolving .. and symlinks
+  #   <text>             any single argument (use sparingly)
+  allow:
+    - "git status"
+    - "git diff"
+    - "git log --oneline -n <int>"
+    - "git show <sha40>"
+    - "go test ./..."
+    - "go vet ./..."
+    - "ls <path-under:.>"
+    - "cat <path-under:.>"
+
+  # Forms that Claude Code should confirm with the person at the keyboard.
+  ask:
+    - "git commit -m <text>"
+
+  # Forms that need a signed human approval first (send, spend, publish,
+  # delete). The agent is refused with an approval id; a person runs
+  # `agentguard approve <id> --by <name>` and the next identical call
+  # passes once.
+  approval:
+    - form: "git push origin main"
+      action: publish
+      reason: "pushing to main publishes the change"
+    - form: "rm <path-under:.>"
+      action: delete
+
+paths:
+  # Where Write and Edit (and shell redirections) may write. Relative paths
+  # are relative to the project root.
+  writable:
+    - "."
+  # Never read or written by an agent, even inside a writable path. Entries
+  # without a slash match a file or directory name anywhere ("*.pem").
+  # agentguard's own directory is always forbidden.
+  forbidden:
+    - ".env"
+    - "*.pem"
+    - "~/.ssh"
+    - "~/.aws"
+
+tools:
+  # Other Claude Code tools that are allowed (forbidden paths still apply
+  # to their file_path or path argument).
+  allow: [Read, Grep, Glob, TodoWrite]
+  ask: [WebFetch]
+
+approvals:
+  expiry: 1h
