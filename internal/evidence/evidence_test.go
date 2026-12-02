@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pigfox/agentguard/internal/guard"
-	"github.com/pigfox/agentguard/internal/ledger"
-	"github.com/pigfox/agentguard/internal/policy"
+	"github.com/pigfox/pigfox-guard/internal/guard"
+	"github.com/pigfox/pigfox-guard/internal/ledger"
+	"github.com/pigfox/pigfox-guard/internal/policy"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
@@ -39,7 +39,7 @@ var key = []byte(strings.Repeat("e", 32))
 func Fixture(t *testing.T) []ledger.Entry {
 	t.Helper()
 	root := "/work/project"
-	p, err := policy.Parse([]byte(fixturePolicy), root, root+"/.agentguard", "/home/dev")
+	p, err := policy.Parse([]byte(fixturePolicy), root, root+"/.pigfox-guard", "/home/dev")
 	if err != nil {
 		t.Fatal(err)
 	}

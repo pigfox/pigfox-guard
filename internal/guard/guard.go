@@ -12,9 +12,9 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/pigfox/agentguard/internal/approval"
-	"github.com/pigfox/agentguard/internal/ledger"
-	"github.com/pigfox/agentguard/internal/policy"
+	"github.com/pigfox/pigfox-guard/internal/approval"
+	"github.com/pigfox/pigfox-guard/internal/ledger"
+	"github.com/pigfox/pigfox-guard/internal/policy"
 )
 
 // Store is the ledger as the guard uses it; *ledger.Ledger implements it.
@@ -108,7 +108,7 @@ func (g *Guard) Evaluate(c Call) (Result, error) {
 			e.Detail = fmt.Sprintf(`{"action":%q}`, d.Action)
 			res = Result{
 				Outcome:    policy.Deny,
-				Reason:     fmt.Sprintf("%s. Approval id %s: a human must run `agentguard approve %s --by <name>`, then retry the identical call.", d.Reason, id, id),
+				Reason:     fmt.Sprintf("%s. Approval id %s: a human must run `pigfox-guard approve %s --by <name>`, then retry the identical call.", d.Reason, id, id),
 				Rule:       d.Rule,
 				ApprovalID: id,
 			}

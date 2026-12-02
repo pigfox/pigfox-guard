@@ -1,4 +1,4 @@
-// Package cli implements the agentguard command line.
+// Package cli implements the pigfox-guard command line.
 package cli
 
 import (
@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pigfox/agentguard/internal/approval"
-	"github.com/pigfox/agentguard/internal/evidence"
-	"github.com/pigfox/agentguard/internal/guard"
-	"github.com/pigfox/agentguard/internal/ledger"
-	"github.com/pigfox/agentguard/internal/policy"
+	"github.com/pigfox/pigfox-guard/internal/approval"
+	"github.com/pigfox/pigfox-guard/internal/evidence"
+	"github.com/pigfox/pigfox-guard/internal/guard"
+	"github.com/pigfox/pigfox-guard/internal/ledger"
+	"github.com/pigfox/pigfox-guard/internal/policy"
 )
 
-// Version is the agentguard version.
+// Version is the pigfox-guard version.
 const Version = "0.1.0"
 
 //go:embed example-policy.yaml
@@ -28,7 +28,7 @@ var examplePolicy []byte
 
 // Names inside the state directory.
 const (
-	StateDirName = ".agentguard"
+	StateDirName = ".pigfox-guard"
 	PolicyFile   = "policy.yaml"
 	KeyFile      = "key"
 	LedgerFile   = "ledger.db"
@@ -46,21 +46,21 @@ const (
 // Now is the clock; tests replace it.
 var Now = time.Now
 
-const usage = `agentguard: policy guard, approval gates and audit ledger for AI coding agents
+const usage = `pigfox-guard: policy guard, approval gates and audit ledger for AI coding agents
 
 Usage:
-  agentguard init [--dir DIR]
-  agentguard check [--dir DIR] [--cwd DIR] [--write] "<command or path>"
-  agentguard hook [--dir DIR] [--passthrough]       (Claude Code PreToolUse hook)
-  agentguard approve <approval-id> --by <name> [--dir DIR]
-  agentguard pending [--dir DIR]
-  agentguard record --kind merge|deploy --repo <repo> --sha <sha> [--ref R] [--env E] [--actor A] [--note N] [--dir DIR]
-  agentguard verify [--dir DIR] [--json]
-  agentguard evidence --from <date> --to <date> [--format md|json] [--out FILE] [--dir DIR]
-  agentguard version
+  pigfox-guard init [--dir DIR]
+  pigfox-guard check [--dir DIR] [--cwd DIR] [--write] "<command or path>"
+  pigfox-guard hook [--dir DIR] [--passthrough]       (Claude Code PreToolUse hook)
+  pigfox-guard approve <approval-id> --by <name> [--dir DIR]
+  pigfox-guard pending [--dir DIR]
+  pigfox-guard record --kind merge|deploy --repo <repo> --sha <sha> [--ref R] [--env E] [--actor A] [--note N] [--dir DIR]
+  pigfox-guard verify [--dir DIR] [--json]
+  pigfox-guard evidence --from <date> --to <date> [--format md|json] [--out FILE] [--dir DIR]
+  pigfox-guard version
 
 The state directory (policy.yaml, key, ledger.db) is --dir, else
-$AGENTGUARD_DIR, else the nearest .agentguard/ above the working directory.
+$AGENTGUARD_DIR, else the nearest .pigfox-guard/ above the working directory.
 `
 
 type env struct {
@@ -68,7 +68,7 @@ type env struct {
 	stdout, stderr io.Writer
 }
 
-// Run runs agentguard with args (without the program name) and returns the
+// Run runs pigfox-guard with args (without the program name) and returns the
 // exit code.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	e := env{stdin, stdout, stderr}
@@ -82,7 +82,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "version", "--version":
-		fmt.Fprintln(stdout, "agentguard", Version)
+		fmt.Fprintln(stdout, "pigfox-guard", Version)
 		return 0
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
@@ -90,7 +90,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	f, ok := cmds[args[0]]
 	if !ok {
-		fmt.Fprintf(stderr, "agentguard: unknown command %q\n\n%s", args[0], usage)
+		fmt.Fprintf(stderr, "pigfox-guard: unknown command %q\n\n%s", args[0], usage)
 		return ExitUsage
 	}
 	return f(e, args[1:])
@@ -112,18 +112,18 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 func newFlags(e env, name string) *flag.FlagSet {
-	fs := flag.NewFlagSet("agentguard "+name, flag.ContinueOnError)
+	fs := flag.NewFlagSet("pigfox-guard "+name, flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	return fs
 }
 
 func fail(e env, err error) int {
-	fmt.Fprintln(e.stderr, "agentguard:", err)
+	fmt.Fprintln(e.stderr, "pigfox-guard:", err)
 	return 1
 }
 
 // findStateDir picks the state directory: dir, $AGENTGUARD_DIR, or the
-// nearest .agentguard/policy.yaml above start.
+// nearest .pigfox-guard/policy.yaml above start.
 func findStateDir(dir, start string) (string, error) {
 	if dir == "" {
 		dir = os.Getenv("AGENTGUARD_DIR")
@@ -137,7 +137,7 @@ func findStateDir(dir, start string) (string, error) {
 			return cand, nil
 		}
 		if d == filepath.Dir(d) {
-			return "", fmt.Errorf("no %s/%s found in %s or above; run agentguard init", StateDirName, PolicyFile, start)
+			return "", fmt.Errorf("no %s/%s found in %s or above; run pigfox-guard init", StateDirName, PolicyFile, start)
 		}
 	}
 }
@@ -175,7 +175,7 @@ func cwdOr(dir string) string {
 }
 
 func stateFlag(fs *flag.FlagSet) *string {
-	return fs.String("dir", "", "agentguard state directory")
+	return fs.String("dir", "", "pigfox-guard state directory")
 }
 
 func withGuard(e env, dir string, f func(*guard.Guard) int) int {
@@ -250,7 +250,7 @@ func cmdCheck(e env, args []string) int {
 		return ExitUsage
 	}
 	if len(pos) != 1 {
-		fmt.Fprintln(e.stderr, `agentguard check: give one command (quoted) or, with --write, one path`)
+		fmt.Fprintln(e.stderr, `pigfox-guard check: give one command (quoted) or, with --write, one path`)
 		return ExitUsage
 	}
 	wd := cwdOr(*cwd)
@@ -306,7 +306,7 @@ type hookOutput struct {
 // hookFail blocks the call: for a PreToolUse hook, exit code 2 blocks the
 // tool call and stderr is shown as the reason.
 func hookFail(e env, err error) int {
-	fmt.Fprintln(e.stderr, "agentguard refused the call:", err)
+	fmt.Fprintln(e.stderr, "pigfox-guard refused the call:", err)
 	return 2
 }
 
@@ -356,7 +356,7 @@ func cmdHook(e env, args []string) int {
 	}
 	enc := json.NewEncoder(e.stdout)
 	enc.SetEscapeHTML(false)
-	_ = enc.Encode(hookOutput{hookSpecific{"PreToolUse", res.Outcome, "agentguard: " + res.Reason}})
+	_ = enc.Encode(hookOutput{hookSpecific{"PreToolUse", res.Outcome, "pigfox-guard: " + res.Reason}})
 	return 0
 }
 
@@ -371,7 +371,7 @@ func cmdApprove(e env, args []string) int {
 		return ExitUsage
 	}
 	if len(pos) != 1 || *by == "" {
-		fmt.Fprintln(e.stderr, "agentguard approve: usage: agentguard approve <approval-id> --by <name>")
+		fmt.Fprintln(e.stderr, "pigfox-guard approve: usage: pigfox-guard approve <approval-id> --by <name>")
 		return ExitUsage
 	}
 	return withGuard(e, *dir, func(g *guard.Guard) int {
@@ -499,7 +499,7 @@ func cmdEvidence(e env, args []string) int {
 		return ExitUsage
 	}
 	if *from == "" || *to == "" || (*format != "md" && *format != "json") {
-		fmt.Fprintln(e.stderr, "agentguard evidence: --from and --to are required; --format is md or json")
+		fmt.Fprintln(e.stderr, "pigfox-guard evidence: --from and --to are required; --format is md or json")
 		return ExitUsage
 	}
 	start, err := parseTime(*from, false)

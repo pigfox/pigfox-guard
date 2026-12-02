@@ -30,7 +30,7 @@ type Record struct {
 }
 
 func (r Record) payload() []byte {
-	return []byte(strings.Join([]string{"agentguard-approval-v1", r.ID, r.RequestHash, r.Action, r.By, r.ApprovedAt, r.ExpiresAt}, "\n"))
+	return []byte(strings.Join([]string{"pigfox-guard-approval-v1", r.ID, r.RequestHash, r.Action, r.By, r.ApprovedAt, r.ExpiresAt}, "\n"))
 }
 
 // Sign fills in r.Sig.

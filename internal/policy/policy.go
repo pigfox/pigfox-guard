@@ -1,4 +1,4 @@
-// Package policy loads an agentguard policy and decides whether a tool call
+// Package policy loads an pigfox-guard policy and decides whether a tool call
 // is allowed, refused, needs a prompt, or needs a human approval.
 package policy
 
@@ -60,7 +60,7 @@ type Policy struct {
 	// Root is the project directory that relative paths in the policy are
 	// resolved against.
 	Root string
-	// StateDir is agentguard's own directory (policy, key, ledger). Agents
+	// StateDir is pigfox-guard's own directory (policy, key, ledger). Agents
 	// may never read or write it.
 	StateDir string
 	// Home replaces a leading "~" in paths and commands.
@@ -375,7 +375,7 @@ func (p *Policy) forbiddenHit(paths ...string) string {
 	rs := realOf(p.StateDir)
 	for _, path := range paths {
 		if Under(path, p.StateDir) || Under(path, rs) {
-			return "agentguard's own directory"
+			return "pigfox-guard's own directory"
 		}
 		for _, f := range p.forbidden {
 			if filepath.IsAbs(f) {

@@ -1,4 +1,4 @@
-# agentguard
+# pigfox-guard
 
 A policy guard, approval gate and append-only audit ledger for AI coding
 agents.
@@ -12,7 +12,7 @@ about them that they ask about people:
 - What changed?
 - Is there a record nobody can quietly alter?
 
-Most agent setups can only answer with chat logs. agentguard gives an agent
+Most agent setups can only answer with chat logs. pigfox-guard gives an agent
 the controls a person would have:
 
 - **Least privilege.** A per-project policy, kept in git, lists the exact
@@ -37,46 +37,46 @@ and ships as a single Go binary.
 1. **Install** (Go 1.22 or newer):
 
    ```sh
-   go install github.com/pigfox/agentguard/cmd/agentguard@latest
+   go install github.com/pigfox/pigfox-guard/cmd/pigfox-guard@latest
    # or, from a checkout:
-   go build -o agentguard ./cmd/agentguard
+   go build -o pigfox-guard ./cmd/pigfox-guard
    ```
 
 2. **Initialize your project.** This writes an example policy, a signing key
-   (mode 0600) and an empty ledger to `.agentguard/`:
+   (mode 0600) and an empty ledger to `.pigfox-guard/`:
 
    ```sh
    cd ./project
-   agentguard init
+   pigfox-guard init
    ```
 
-   Commit `.agentguard/policy.yaml`. `init` also writes
-   `.agentguard/.gitignore`, which keeps the key and the ledger out of git.
+   Commit `.pigfox-guard/policy.yaml`. `init` also writes
+   `.pigfox-guard/.gitignore`, which keeps the key and the ledger out of git.
 
 3. **Try the policy** with a dry run (nothing is recorded):
 
    ```text
-   $ agentguard check "git status"
+   $ pigfox-guard check "git status"
    allow: matches allowed form: git status
    rule: commands.allow[0]
 
-   $ agentguard check "git status && cat .env"
+   $ pigfox-guard check "git status && cat .env"
    deny: part 2 of 2: argument ".env" names /work/project/.env, which is forbidden (.env)
    rule: paths.forbidden
 
-   $ agentguard check "bash -c 'git status'"
+   $ pigfox-guard check "bash -c 'git status'"
    deny: [bash -c "git status"] is not an allowed command form; bash runs other programs or code, so only exact forms listed in the policy are allowed (default: deny)
    rule: default
 
-   $ agentguard check 'git show $(git rev-parse HEAD)'
+   $ pigfox-guard check 'git show $(git rev-parse HEAD)'
    deny: the command cannot be checked statically: variable, arithmetic or command expansion ($) is not allowed; its value is only known at run time
    rule: shell
 
-   $ agentguard check --write ../outside.txt
+   $ pigfox-guard check --write ../outside.txt
    deny: /work/outside.txt is not under a writable path
    rule: paths.writable
 
-   $ agentguard check "git push origin main"
+   $ pigfox-guard check "git push origin main"
    approval-required: pushing to main publishes the change (publish: git push origin main)
    rule: commands.approval[0]
    ```
@@ -94,7 +94,7 @@ and ships as a single Go binary.
          {
            "matcher": "*",
            "hooks": [
-             { "type": "command", "command": "agentguard hook" }
+             { "type": "command", "command": "pigfox-guard hook" }
            ]
          }
        ]
@@ -102,8 +102,8 @@ and ships as a single Go binary.
    }
    ```
 
-   The matcher `*` sends every tool call through agentguard, so tools the
-   policy does not name are refused too. Use `agentguard hook --passthrough`
+   The matcher `*` sends every tool call through pigfox-guard, so tools the
+   policy does not name are refused too. Use `pigfox-guard hook --passthrough`
    if you want allowed calls to still go through Claude Code's own permission
    rules instead of being approved by the hook.
 
@@ -111,18 +111,18 @@ and ships as a single Go binary.
    Claude Code is told:
 
    ```text
-   agentguard: pushing to main publishes the change (publish: git push origin main).
-   Approval id ap-d46565375367: a human must run `agentguard approve ap-d46565375367 --by <name>`,
+   pigfox-guard: pushing to main publishes the change (publish: git push origin main).
+   Approval id ap-d46565375367: a human must run `pigfox-guard approve ap-d46565375367 --by <name>`,
    then retry the identical call.
    ```
 
    A person reviews and approves it in their own terminal:
 
    ```text
-   $ agentguard pending
+   $ pigfox-guard pending
    ap-d46565375367  2026-12-01T23:59:39.263978813Z  session:demo  Bash  "git push origin main"
 
-   $ agentguard approve ap-d46565375367 --by "Jane Doe"
+   $ pigfox-guard approve ap-d46565375367 --by "Jane Doe"
    approved ap-d46565375367 (publish) by Jane Doe, valid once until 2026-12-02T00:59:39.292858337Z
    ```
 
@@ -132,34 +132,34 @@ and ships as a single Go binary.
 6. **Record changes from CI, verify, and export evidence:**
 
    ```text
-   $ agentguard record --kind merge --repo example.com/acme/project \
+   $ pigfox-guard record --kind merge --repo example.com/acme/project \
        --sha 4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39 --ref main
    recorded merge example.com/acme/project@4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39 as row 4
 
-   $ agentguard verify
+   $ pigfox-guard verify
    chain OK: 4 rows, head 7cc9c6d8b08d30b5c331c57c47609871c982e9f6dcbeeeaab45db8267e644cd0
 
-   $ agentguard evidence --from 2026-12-01 --to 2026-12-31 --format md --out evidence.md
+   $ pigfox-guard evidence --from 2026-12-01 --to 2026-12-31 --format md --out evidence.md
    ```
 
 ## How the hook works
 
-Claude Code runs `agentguard hook` before each tool call and passes a JSON
-object on stdin. agentguard reads `cwd`, `session_id`, `agent_id`,
+Claude Code runs `pigfox-guard hook` before each tool call and passes a JSON
+object on stdin. pigfox-guard reads `cwd`, `session_id`, `agent_id`,
 `tool_name` and `tool_input` from it. It then:
 
-1. finds the nearest `.agentguard/policy.yaml` at or above `cwd` (or uses
+1. finds the nearest `.pigfox-guard/policy.yaml` at or above `cwd` (or uses
    `--dir` or `$AGENTGUARD_DIR`);
 2. decides the call;
 3. writes a ledger row;
 4. prints the decision in the PreToolUse format:
 
 ```json
-{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"agentguard: ..."}}
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"pigfox-guard: ..."}}
 ```
 
 `permissionDecision` is `allow`, `deny` or `ask`. Claude Code shows the
-reason to the model for `deny` and to the user for `ask`. agentguard fails
+reason to the model for `deny` and to the user for `ask`. pigfox-guard fails
 closed: if the input is malformed, no policy is found, the policy does not
 load, or the ledger cannot be written, it exits with code 2. For PreToolUse,
 exit code 2 blocks the call, with stderr as the reason. The input and output
@@ -178,8 +178,8 @@ How each tool is checked:
 
 ## Policy reference
 
-`.agentguard/policy.yaml`. Relative paths are relative to the project root
-(the directory that holds `.agentguard/`), and `~` is your home directory.
+`.pigfox-guard/policy.yaml`. Relative paths are relative to the project root
+(the directory that holds `.pigfox-guard/`), and `~` is your home directory.
 Unknown keys are errors, so a typo cannot silently weaken the policy.
 
 ```yaml
@@ -264,24 +264,24 @@ Literal words in a form cannot contain spaces.
   symlink inside the project that points outside it does not open a way out.
   A dangling symlink is refused, because its target cannot be checked.
 - **Built-in rules** that no policy can turn off:
-  - agentguard's own directory (policy, key, ledger) is forbidden;
-  - an agent can never run `agentguard approve`.
+  - pigfox-guard's own directory (policy, key, ledger) is forbidden;
+  - an agent can never run `pigfox-guard approve`.
 
 ## Approvals
 
 - A call that matches an `approval` form is refused with an approval id.
   Retries before approval get the same id.
-- `agentguard approve <id> --by <name>` writes an approval record to the
+- `pigfox-guard approve <id> --by <name>` writes an approval record to the
   ledger: id, request hash, action, approver, approval time, expiry, and an
-  HMAC-SHA256 signature made with `.agentguard/key`.
+  HMAC-SHA256 signature made with `.pigfox-guard/key`.
 - The request hash covers the tool, the working directory and the tool
   input, leaving out `description`, `timeout` and `run_in_background`. Only
   the identical call can use the approval, and only once, before it expires.
-- `agentguard verify` checks every approval signature as well as the chain.
+- `pigfox-guard verify` checks every approval signature as well as the chain.
 
 ## The ledger
 
-`.agentguard/ledger.db` holds one SQLite table, `ledger`. Each row stores:
+`.pigfox-guard/ledger.db` holds one SQLite table, `ledger`. Each row stores:
 
 - `seq` and `ts` (UTC, fixed width);
 - `kind`: `decision`, `approval`, `merge` or `deploy`;
@@ -295,20 +295,20 @@ Integrity is protected two ways:
 - `hash = SHA-256(prev_hash + "\n" + canonical JSON of the row's fields)`.
   The first row's `prev_hash` is 64 zeros.
 
-`agentguard verify` (`--json` for machines) recomputes the chain and reports
+`pigfox-guard verify` (`--json` for machines) recomputes the chain and reports
 the first broken row: a changed row, a removed or inserted row (a sequence
 gap), or a broken link. It exits 1 if anything is wrong. Writers append
 inside an immediate transaction, so parallel hook processes serialize
 cleanly.
 
-`agentguard record --kind merge|deploy --repo <repo> --sha <full sha> [--ref]
+`pigfox-guard record --kind merge|deploy --repo <repo> --sha <full sha> [--ref]
 [--env] [--actor] [--note]` is for CI. Call it from your merge and deploy
 jobs so changes land in the same ledger.
 
 ## Evidence export
 
 ```sh
-agentguard evidence --from 2026-11-01 --to 2026-11-30 --format md   # or json; --out FILE
+pigfox-guard evidence --from 2026-11-01 --to 2026-11-30 --format md   # or json; --out FILE
 ```
 
 Dates are UTC. A plain `--to` date includes that whole day. The report
@@ -349,24 +349,24 @@ Here is an excerpt of the report generated from the test fixture
 |---|---|---|
 | CC6.1 | Logical access security software, infrastructure and architectures | Every agent tool call was checked against a versioned default-deny policy. Calls: 9; allowed: 4; refused: 4; sent to a person to confirm: 1. |
 | CC6.3 | Access is authorized, modified or removed based on roles and least privilege | Actions classed as send, spend, publish or delete needed a named human approval. Requests held: 1; signed approvals: 1; approved calls run, each approval used once: 1. |
-| CC6.7 | Transmission, movement and removal of information is restricted | Reads and writes of forbidden paths (secrets, keys, agentguard's own files) were refused. Refusals: 1. |
+| CC6.7 | Transmission, movement and removal of information is restricted | Reads and writes of forbidden paths (secrets, keys, pigfox-guard's own files) were refused. Refusals: 1. |
 | CC7.2 | System components are monitored for anomalies | Decisions are kept in an append-only, hash-chained ledger and refusals are listed in this report. Rows in period: 12; chain verification: intact. |
 | CC8.1 | Changes are authorized, designed, tested, approved and implemented | Merges and deploys were recorded with full commit shas. Merges: 1; deploys: 1. |
 ```
 
 The mapping is a starting point for your own control narrative. It is
-**not** an auditor's opinion, and using agentguard does not make anyone
+**not** an auditor's opinion, and using pigfox-guard does not make anyone
 "SOC 2 compliant".
 
 ## Limitations
 
-Read these before relying on agentguard.
+Read these before relying on pigfox-guard.
 
-- **It guards the tool layer, not the operating system.** agentguard decides
+- **It guards the tool layer, not the operating system.** pigfox-guard decides
   which tool calls an agent may make. It is not a sandbox. Once a command is
   allowed, that program can do anything its OS user can do: `go test` runs
   test code, `make` runs whatever the Makefile says, and a script reads any
-  file it likes. Pair agentguard with OS isolation, such as a container or
+  file it likes. Pair pigfox-guard with OS isolation, such as a container or
   VM, a separate user account, read-only mounts and network egress rules.
 - **Same-user secrets.** The key file and the ledger are forbidden to the
   agent's tools, but a program running as the same OS user could still read
@@ -379,13 +379,13 @@ Read these before relying on agentguard.
   file can drop the triggers and rewrite the chain from some row onward with
   fresh hashes, or cut rows off the end. `verify` cannot see either from
   inside the file. To catch it, anchor the head hash somewhere else from
-  time to time, for example by keeping `agentguard verify --json` output in
+  time to time, for example by keeping `pigfox-guard verify --json` output in
   CI logs or another system.
-- **Conservative parsing.** agentguard refuses much valid shell, such as
+- **Conservative parsing.** pigfox-guard refuses much valid shell, such as
   variables, globs, loops and here-documents, because it cannot check them
   statically. Put complex steps in a reviewed script and allow that exact
   script, for example `sh scripts/ci.sh`.
-- **Forbidden-path checks see arguments only.** agentguard checks the paths a
+- **Forbidden-path checks see arguments only.** pigfox-guard checks the paths a
   command names. It cannot see paths a program works out for itself.
 - **Search tools.** A search tool such as `Grep` pointed at a directory reads
   every file below it, forbidden files included. Only the directory itself

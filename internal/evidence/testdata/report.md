@@ -1,4 +1,4 @@
-# agentguard evidence report
+# pigfox-guard evidence report
 
 - Period: 2026-11-30T00:00:00.000000000Z to 2026-12-01T00:00:00.000000000Z (end exclusive)
 - Generated: 2026-12-01T08:00:00.000000000Z
@@ -6,7 +6,7 @@
 
 ## Ledger verification
 
-Hash chain intact: 13 rows checked, head `d727e911a2f025103d188dcfd3f313bda52fe5830c0fbd558f6f54dd2df43ce2`. All approval signatures valid.
+Hash chain intact: 13 rows checked, head `c5f1d7f4132dd0171fbd7abfb9095cffa721cbc0eb81f8dfe8fd1df712362cec`. All approval signatures valid.
 
 ## Decisions
 
@@ -47,6 +47,6 @@ Hash chain intact: 13 rows checked, head `d727e911a2f025103d188dcfd3f313bda52fe5
 |---|---|---|
 | CC6.1 | Logical access security software, infrastructure and architectures | Every agent tool call was checked against a versioned default-deny policy. Calls: 9; allowed: 4; refused: 4; sent to a person to confirm: 1. |
 | CC6.3 | Access is authorized, modified or removed based on roles and least privilege | Actions classed as send, spend, publish or delete needed a named human approval. Requests held: 1; signed approvals: 1; approved calls run, each approval used once: 1. |
-| CC6.7 | Transmission, movement and removal of information is restricted | Reads and writes of forbidden paths (secrets, keys, agentguard's own files) were refused. Refusals: 1. |
+| CC6.7 | Transmission, movement and removal of information is restricted | Reads and writes of forbidden paths (secrets, keys, pigfox-guard's own files) were refused. Refusals: 1. |
 | CC7.2 | System components are monitored for anomalies | Decisions are kept in an append-only, hash-chained ledger and refusals are listed in this report. Rows in period: 12; chain verification: intact. |
 | CC8.1 | Changes are authorized, designed, tested, approved and implemented | Merges and deploys were recorded with full commit shas. Merges: 1; deploys: 1. |

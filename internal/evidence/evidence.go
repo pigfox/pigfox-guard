@@ -8,10 +8,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pigfox/agentguard/internal/approval"
-	"github.com/pigfox/agentguard/internal/guard"
-	"github.com/pigfox/agentguard/internal/ledger"
-	"github.com/pigfox/agentguard/internal/policy"
+	"github.com/pigfox/pigfox-guard/internal/approval"
+	"github.com/pigfox/pigfox-guard/internal/guard"
+	"github.com/pigfox/pigfox-guard/internal/ledger"
+	"github.com/pigfox/pigfox-guard/internal/policy"
 )
 
 // Disclaimer goes with every criteria mapping.
@@ -159,7 +159,7 @@ func Build(all []ledger.Entry, key []byte, from, to, generated string) Report {
 		{"CC6.3", "Access is authorized, modified or removed based on roles and least privilege",
 			fmt.Sprintf("Actions classed as send, spend, publish or delete needed a named human approval. Requests held: %d; signed approvals: %d; approved calls run, each approval used once: %d.", r.Decisions[policy.Approval], len(r.Approvals), approvedUses)},
 		{"CC6.7", "Transmission, movement and removal of information is restricted",
-			fmt.Sprintf("Reads and writes of forbidden paths (secrets, keys, agentguard's own files) were refused. Refusals: %d.", secrets)},
+			fmt.Sprintf("Reads and writes of forbidden paths (secrets, keys, pigfox-guard's own files) were refused. Refusals: %d.", secrets)},
 		{"CC7.2", "System components are monitored for anomalies",
 			fmt.Sprintf("Decisions are kept in an append-only, hash-chained ledger and refusals are listed in this report. Rows in period: %d; chain verification: %s.", r.Rows, chain)},
 		{"CC8.1", "Changes are authorized, designed, tested, approved and implemented",
@@ -192,7 +192,7 @@ func code(s string) string {
 func WriteMarkdown(w io.Writer, r Report) error {
 	var b strings.Builder
 	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
-	p("# agentguard evidence report\n\n")
+	p("# pigfox-guard evidence report\n\n")
 	p("- Period: %s to %s (end exclusive)\n- Generated: %s\n- Ledger rows in period: %d\n\n", r.From, r.To, r.Generated, r.Rows)
 
 	p("## Ledger verification\n\n")

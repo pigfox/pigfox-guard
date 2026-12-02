@@ -25,7 +25,7 @@ func run(stdin string, args ...string) result {
 	return result{code, out.String(), errb.String()}
 }
 
-// project makes a temp project with agentguard initialized and returns the
+// project makes a temp project with pigfox-guard initialized and returns the
 // project root and state directory.
 func project(t *testing.T) (string, string) {
 	t.Helper()
@@ -74,10 +74,10 @@ func TestTopLevel(t *testing.T) {
 	if r := run(""); r.code != ExitUsage || !strings.Contains(r.stderr, "Usage:") {
 		t.Errorf("no args: %+v", r)
 	}
-	if r := run("", "version"); r.code != 0 || r.stdout != "agentguard "+Version+"\n" {
+	if r := run("", "version"); r.code != 0 || r.stdout != "pigfox-guard "+Version+"\n" {
 		t.Errorf("version: %+v", r)
 	}
-	if r := run("", "--help"); r.code != 0 || !strings.Contains(r.stdout, "agentguard hook") {
+	if r := run("", "--help"); r.code != 0 || !strings.Contains(r.stdout, "pigfox-guard hook") {
 		t.Errorf("help: %+v", r)
 	}
 	if r := run("", "frobnicate"); r.code != ExitUsage || !strings.Contains(r.stderr, `unknown command "frobnicate"`) {
@@ -108,7 +108,7 @@ func TestInit(t *testing.T) {
 	if r.code != 0 || strings.Count(r.stdout, "kept existing") != 2 || !bytes.Equal(key1, key2) {
 		t.Errorf("re-init: %+v", r)
 	}
-	// Without --dir, init uses ./.agentguard.
+	// Without --dir, init uses ./.pigfox-guard.
 	other := filepath.Join(filepath.Dir(root), "other")
 	os.MkdirAll(other, 0o755)
 	chdir(t, other)
@@ -196,7 +196,7 @@ func TestCheck(t *testing.T) {
 	if r := run("", "check", "a", "b"); r.code != ExitUsage {
 		t.Errorf("two commands: %+v", r)
 	}
-	if r := run("", "check", "--cwd", t.TempDir(), "git status"); r.code != 1 || !strings.Contains(r.stderr, "run agentguard init") {
+	if r := run("", "check", "--cwd", t.TempDir(), "git status"); r.code != 1 || !strings.Contains(r.stderr, "run pigfox-guard init") {
 		t.Errorf("no state dir: %+v", r)
 	}
 	bad := filepath.Join(t.TempDir(), StateDirName)
@@ -217,7 +217,7 @@ func TestHookAndApproveFlow(t *testing.T) {
 		return run(hookJSON(root, tool, input), append([]string{"hook"}, extra...)...)
 	}
 	d, reason := decision(t, hook("Bash", map[string]any{"command": "git status", "description": "x"}))
-	if d != "allow" || reason != "agentguard: matches allowed form: git status" {
+	if d != "allow" || reason != "pigfox-guard: matches allowed form: git status" {
 		t.Errorf("allow: %s %s", d, reason)
 	}
 	if r := hook("Bash", map[string]any{"command": "git status"}, "--passthrough"); r.code != 0 || r.stdout != "" {
@@ -239,7 +239,7 @@ func TestHookAndApproveFlow(t *testing.T) {
 	if d, _ := decision(t, hook("Edit", map[string]any{"file_path": filepath.Join(state, PolicyFile), "old_string": "deny", "new_string": "ask"})); d != "deny" {
 		t.Errorf("edit policy: %s", d)
 	}
-	if d, _ := decision(t, hook("Bash", map[string]any{"command": "agentguard approve ap-x --by agent"})); d != "deny" {
+	if d, _ := decision(t, hook("Bash", map[string]any{"command": "pigfox-guard approve ap-x --by agent"})); d != "deny" {
 		t.Errorf("self-approve: %s", d)
 	}
 
@@ -249,7 +249,7 @@ func TestHookAndApproveFlow(t *testing.T) {
 	if d != "deny" || id == "" {
 		t.Fatalf("approval needed: %s %s", d, reason)
 	}
-	if !strings.Contains(reason, "`agentguard approve "+id+" --by <name>`") {
+	if !strings.Contains(reason, "`pigfox-guard approve "+id+" --by <name>`") {
 		t.Errorf("reason lacks the approve command: %s", reason)
 	}
 	r := run("", "pending", "--dir", state)
@@ -299,7 +299,7 @@ func TestHookAndApproveFlow(t *testing.T) {
 	}
 
 	r = run("", "evidence", "--dir", state, "--from", "2026-06-01", "--to", "2026-06-01")
-	for _, want := range []string{"# agentguard evidence report", "| allow | 5 |", "Jane Doe", sha, "CC8.1", "not an auditor's opinion"} {
+	for _, want := range []string{"# pigfox-guard evidence report", "| allow | 5 |", "Jane Doe", sha, "CC8.1", "not an auditor's opinion"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("evidence md lacks %q:\n%s", want, r.stdout)
 		}
@@ -386,7 +386,7 @@ func TestHookErrors(t *testing.T) {
 		"no state dir":   hookJSON(t.TempDir(), "Bash", map[string]any{"command": "ls"}),
 	}
 	for name, in := range cases {
-		if r := run(in, "hook"); r.code != 2 || !strings.Contains(r.stderr, "agentguard refused the call") {
+		if r := run(in, "hook"); r.code != 2 || !strings.Contains(r.stderr, "pigfox-guard refused the call") {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}

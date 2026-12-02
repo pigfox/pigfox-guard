@@ -1,4 +1,4 @@
-// Package ledger is agentguard's append-only, hash-chained audit log in
+// Package ledger is pigfox-guard's append-only, hash-chained audit log in
 // SQLite.
 //
 // Triggers refuse UPDATE and DELETE. Each row stores prev_hash, the hash of
@@ -84,9 +84,9 @@ CREATE INDEX IF NOT EXISTS ledger_ts ON ledger(ts);
 CREATE INDEX IF NOT EXISTS ledger_request ON ledger(request_hash);
 CREATE INDEX IF NOT EXISTS ledger_approval ON ledger(approval_id);
 CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON ledger
-BEGIN SELECT RAISE(ABORT, 'agentguard ledger is append-only: UPDATE refused'); END;
+BEGIN SELECT RAISE(ABORT, 'pigfox-guard ledger is append-only: UPDATE refused'); END;
 CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON ledger
-BEGIN SELECT RAISE(ABORT, 'agentguard ledger is append-only: DELETE refused'); END;
+BEGIN SELECT RAISE(ABORT, 'pigfox-guard ledger is append-only: DELETE refused'); END;
 `
 
 // Ledger is an open ledger database.

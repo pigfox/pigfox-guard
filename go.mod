@@ -1,4 +1,4 @@
-module github.com/pigfox/agentguard
+module github.com/pigfox/pigfox-guard
 
 go 1.22
 

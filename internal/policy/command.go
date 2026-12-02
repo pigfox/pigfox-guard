@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pigfox/agentguard/internal/shell"
+	"github.com/pigfox/pigfox-guard/internal/shell"
 )
 
 // interpreters run other programs or code given as arguments. They get a
@@ -66,10 +66,10 @@ func (p *Policy) CheckCommand(line, cwd string) Decision {
 func (p *Policy) checkSimple(c shell.Command, cwd string) Decision {
 	words := c.Words
 	shown := showWords(words)
-	if filepath.Base(words[0]) == "agentguard" {
+	if filepath.Base(words[0]) == "pigfox-guard" {
 		for _, w := range words[1:] {
 			if w == "approve" {
-				return Decision{Outcome: Deny, Rule: "builtin.approve", Reason: "an agent cannot approve its own requests; a human runs agentguard approve"}
+				return Decision{Outcome: Deny, Rule: "builtin.approve", Reason: "an agent cannot approve its own requests; a human runs pigfox-guard approve"}
 			}
 		}
 	}

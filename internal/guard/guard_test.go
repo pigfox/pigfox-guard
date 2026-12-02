@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pigfox/agentguard/internal/approval"
-	"github.com/pigfox/agentguard/internal/ledger"
-	"github.com/pigfox/agentguard/internal/policy"
+	"github.com/pigfox/pigfox-guard/internal/approval"
+	"github.com/pigfox/pigfox-guard/internal/ledger"
+	"github.com/pigfox/pigfox-guard/internal/policy"
 )
 
 const pol = `
@@ -34,7 +34,7 @@ func (c *clock) now() time.Time { return c.t }
 func newGuard(t *testing.T) (*Guard, *clock, string) {
 	t.Helper()
 	dir := t.TempDir()
-	p, err := policy.Parse([]byte(pol), dir, filepath.Join(dir, ".agentguard"), "")
+	p, err := policy.Parse([]byte(pol), dir, filepath.Join(dir, ".pigfox-guard"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestApprovalFlow(t *testing.T) {
 	push := bash(dir, "git push origin main")
 
 	r1, err := g.Evaluate(push)
-	if err != nil || r1.Outcome != policy.Deny || r1.ApprovalID == "" || !strings.Contains(r1.Reason, "agentguard approve "+r1.ApprovalID) {
+	if err != nil || r1.Outcome != policy.Deny || r1.ApprovalID == "" || !strings.Contains(r1.Reason, "pigfox-guard approve "+r1.ApprovalID) {
 		t.Fatalf("first attempt: %+v, %v", r1, err)
 	}
 	r2, _ := g.Evaluate(push)

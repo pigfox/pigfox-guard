@@ -23,7 +23,7 @@ commands:
     - "ls <path-under:docs>"
     - "git commit -m <text>"
     - "CGO_ENABLED=0 go build ./..."
-    - "agentguard check <text>"
+    - "pigfox-guard check <text>"
     - "echo <text>"
     - "sh scripts/ci.sh"
   ask:
@@ -35,7 +35,7 @@ commands:
     - form: "rm <path-under:.>"
       action: delete
 paths:
-  writable: [".", "~/cache", "/tmp/agentguard-test-nonexistent"]
+  writable: [".", "~/cache", "/tmp/pigfox-guard-test-nonexistent"]
   forbidden: [".env", "*.pem", "secrets/", "~/.ssh"]
 tools:
   allow: [Read, Grep]
@@ -49,7 +49,7 @@ type fixture struct {
 	p          *Policy
 }
 
-// newFixture makes a project root with .agentguard/policy.yaml, a home
+// newFixture makes a project root with .pigfox-guard/policy.yaml, a home
 // directory and an outside directory, all in a temp dir.
 func newFixture(t *testing.T, policyText string) fixture {
 	t.Helper()
@@ -59,12 +59,12 @@ func newFixture(t *testing.T, policyText string) fixture {
 	}
 	root := filepath.Join(base, "project")
 	home := filepath.Join(base, "home")
-	for _, d := range []string{root + "/.agentguard", root + "/docs", root + "/secrets", home + "/.ssh", home + "/cache", base + "/outside"} {
+	for _, d := range []string{root + "/.pigfox-guard", root + "/docs", root + "/secrets", home + "/.ssh", home + "/cache", base + "/outside"} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	pf := filepath.Join(root, ".agentguard", "policy.yaml")
+	pf := filepath.Join(root, ".pigfox-guard", "policy.yaml")
 	if err := os.WriteFile(pf, []byte(policyText), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestLoadErrors(t *testing.T) {
 		"forbidden pattern":   "version: 1\npaths: {forbidden: ['[']}",
 	}
 	for name, text := range bad {
-		if _, err := Parse([]byte(text), "/r", "/r/.agentguard", "/h"); err == nil {
+		if _, err := Parse([]byte(text), "/r", "/r/.pigfox-guard", "/h"); err == nil {
 			t.Errorf("%s: want error", name)
 		}
 	}
@@ -124,7 +124,7 @@ func TestLoadRelativeWithoutCwd(t *testing.T) {
 }
 
 func TestDefaults(t *testing.T) {
-	p, err := Parse([]byte("version: 1"), "/r", "/r/.agentguard", "/h")
+	p, err := Parse([]byte("version: 1"), "/r", "/r/.pigfox-guard", "/h")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestDefaults(t *testing.T) {
 	if d := p.Decide(Request{Tool: "Bash", Command: "ls"}); d.Outcome != Deny || !strings.Contains(d.Reason, "default: deny") {
 		t.Errorf("default decision = %+v", d)
 	}
-	p, err = Parse([]byte("version: 1\ndefault: ask"), "/r", "/r/.agentguard", "/h")
+	p, err = Parse([]byte("version: 1\ndefault: ask"), "/r", "/r/.pigfox-guard", "/h")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestDefaults(t *testing.T) {
 	if d := p.Decide(Request{Tool: "Bash", Command: "ls ; ls"}); d.Outcome != Ask {
 		t.Errorf("compound default ask = %+v", d)
 	}
-	p, err = Parse([]byte("version: 1\ndefault: deny"), "/r", "/r/.agentguard", "/h")
+	p, err = Parse([]byte("version: 1\ndefault: deny"), "/r", "/r/.pigfox-guard", "/h")
 	if err != nil || p.def != Deny {
 		t.Errorf("explicit deny: %v %v", err, p)
 	}
@@ -196,7 +196,7 @@ func TestCommands(t *testing.T) {
 		{"git status > /dev/null 2>/dev/stderr", Allow, ""},
 		{"git status < notes.txt", Allow, ""},
 		{"git status # trailing comment", Allow, ""},
-		{"agentguard check 'git status'", Allow, ""},
+		{"pigfox-guard check 'git status'", Allow, ""},
 		{"sh scripts/ci.sh", Allow, ""},
 		{"echo hi > ~/cache/x", Allow, ""},
 		// placeholders that do not fit
@@ -260,9 +260,9 @@ func TestCommands(t *testing.T) {
 		{"echo --file=.env", Deny, "forbidden (.env)"},
 		{"git status > .env", Deny, "forbidden"},
 		{"git status < .env", Deny, "forbidden"},
-		{"cat .agentguard/key", Deny, "agentguard's own directory"},
-		{"cat .agentguard/../.agentguard/key", Deny, "agentguard's own directory"},
-		{"echo x > .agentguard/policy.yaml", Deny, "agentguard's own directory"},
+		{"cat .pigfox-guard/key", Deny, "pigfox-guard's own directory"},
+		{"cat .pigfox-guard/../.pigfox-guard/key", Deny, "pigfox-guard's own directory"},
+		{"echo x > .pigfox-guard/policy.yaml", Deny, "pigfox-guard's own directory"},
 		{"cat dangling", Deny, "cannot check argument"},
 		// writes by redirection
 		{"git status > ../outside/x", Deny, "not under a writable path"},
@@ -270,9 +270,9 @@ func TestCommands(t *testing.T) {
 		{"git status > escape/x", Deny, "resolves to"},
 		{"git status &> ../x", Deny, "redirection &> ../x"},
 		{"git status > dangling", Deny, "cannot check write target"},
-		// agentguard approve is never allowed for an agent
-		{"agentguard approve ap-123 --by me", Deny, "cannot approve its own"},
-		{"./bin/agentguard --dir x approve ap-1", Deny, "cannot approve its own"},
+		// pigfox-guard approve is never allowed for an agent
+		{"pigfox-guard approve ap-123 --by me", Deny, "cannot approve its own"},
+		{"./bin/pigfox-guard --dir x approve ap-1", Deny, "cannot approve its own"},
 		// ask and approval
 		{"go mod tidy", Ask, "needs confirmation"},
 		{"git push origin main", Approval, "pushing to main publishes (publish: git push origin main)"},
@@ -337,13 +337,13 @@ func TestFileTools(t *testing.T) {
 		{"Write", "dangling", Deny, "dangling"},
 		{"Write", ".env", Deny, "forbidden"},
 		{"Write", "config/prod.pem", Deny, "forbidden"},
-		{"Write", ".agentguard/key", Deny, "agentguard's own directory"},
-		{"Edit", ".agentguard/policy.yaml", Deny, "agentguard's own directory"},
-		{"Write", "/tmp/agentguard-test-nonexistent/x", Allow, ""},
+		{"Write", ".pigfox-guard/key", Deny, "pigfox-guard's own directory"},
+		{"Edit", ".pigfox-guard/policy.yaml", Deny, "pigfox-guard's own directory"},
+		{"Write", "/tmp/pigfox-guard-test-nonexistent/x", Allow, ""},
 		{"Read", "notes.txt", Allow, "Read is an allowed tool"},
 		{"Read", "", Allow, ""},
 		{"Read", ".env", Deny, "forbidden"},
-		{"Read", ".agentguard/key", Deny, "agentguard's own directory"},
+		{"Read", ".pigfox-guard/key", Deny, "pigfox-guard's own directory"},
 		{"Read", "dangling", Deny, "cannot check path"},
 		{"Grep", "secrets", Deny, "forbidden"},
 		{"WebFetch", "", Ask, "needs confirmation"},
@@ -366,7 +366,7 @@ func TestStateDirSymlinked(t *testing.T) {
 	if err := os.MkdirAll(real, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(base, "proj", ".agentguard")
+	link := filepath.Join(base, "proj", ".pigfox-guard")
 	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +390,7 @@ func TestDanglingPolicyEntries(t *testing.T) {
 	if err := os.Symlink(filepath.Join(base, "gone"), filepath.Join(base, "w")); err != nil {
 		t.Fatal(err)
 	}
-	p, err := Parse([]byte("version: 1\npaths: {writable: [w, ok], forbidden: [./w]}\ncommands: {allow: ['cat <path-under:w>']}"), base, base+"/.agentguard", "")
+	p, err := Parse([]byte("version: 1\npaths: {writable: [w, ok], forbidden: [./w]}\ncommands: {allow: ['cat <path-under:w>']}"), base, base+"/.pigfox-guard", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestUnder(t *testing.T) {
 }
 
 func TestHomeExpansionInPolicy(t *testing.T) {
-	p, err := Parse([]byte("version: 1\npaths: {writable: ['~'], forbidden: ['~/.aws']}"), "/r", "/r/.agentguard", "/nonexistent-home")
+	p, err := Parse([]byte("version: 1\npaths: {writable: ['~'], forbidden: ['~/.aws']}"), "/r", "/r/.pigfox-guard", "/nonexistent-home")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,11 +1,11 @@
-// Command agentguard is a policy guard, approval gate and append-only audit
+// Command pigfox-guard is a policy guard, approval gate and append-only audit
 // ledger for AI coding agents.
 package main
 
 import (
 	"os"
 
-	"github.com/pigfox/agentguard/internal/cli"
+	"github.com/pigfox/pigfox-guard/internal/cli"
 )
 
 var exit = os.Exit

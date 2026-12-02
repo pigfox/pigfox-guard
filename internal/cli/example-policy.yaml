@@ -1,4 +1,4 @@
-# agentguard policy. Keep this file in git so policy changes are reviewed
+# pigfox-guard policy. Keep this file in git so policy changes are reviewed
 # like any other change. Anything not listed here is refused (default: deny).
 version: 1
 default: deny
@@ -30,7 +30,7 @@ commands:
 
   # Forms that need a signed human approval first (send, spend, publish,
   # delete). The agent is refused with an approval id; a person runs
-  # `agentguard approve <id> --by <name>` and the next identical call
+  # `pigfox-guard approve <id> --by <name>` and the next identical call
   # passes once.
   approval:
     - form: "git push origin main"
@@ -46,7 +46,7 @@ paths:
     - "."
   # Never read or written by an agent, even inside a writable path. Entries
   # without a slash match a file or directory name anywhere ("*.pem").
-  # agentguard's own directory is always forbidden. Forbid the Claude Code
+  # pigfox-guard's own directory is always forbidden. Forbid the Claude Code
   # settings too (see the last two entries), so an agent cannot edit the
   # hook away.
   forbidden:

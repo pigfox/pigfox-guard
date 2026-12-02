@@ -85,7 +85,7 @@
     "chain": {
       "ok": true,
       "rows": 13,
-      "head": "d727e911a2f025103d188dcfd3f313bda52fe5830c0fbd558f6f54dd2df43ce2"
+      "head": "c5f1d7f4132dd0171fbd7abfb9095cffa721cbc0eb81f8dfe8fd1df712362cec"
     }
   },
   "soc2_mapping": [
@@ -102,7 +102,7 @@
     {
       "id": "CC6.7",
       "title": "Transmission, movement and removal of information is restricted",
-      "evidence": "Reads and writes of forbidden paths (secrets, keys, agentguard's own files) were refused. Refusals: 1."
+      "evidence": "Reads and writes of forbidden paths (secrets, keys, pigfox-guard's own files) were refused. Refusals: 1."
     },
     {
       "id": "CC7.2",
