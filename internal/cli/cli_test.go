@@ -83,7 +83,7 @@ func TestTopLevel(t *testing.T) {
 	if r := run("", "frobnicate"); r.code != ExitUsage || !strings.Contains(r.stderr, `unknown command "frobnicate"`) {
 		t.Errorf("unknown: %+v", r)
 	}
-	for _, cmd := range []string{"init", "check", "hook", "mcp", "approve", "pending", "record", "verify", "evidence"} {
+	for _, cmd := range []string{"init", "check", "hook", "mcp", "ingest", "approve", "pending", "record", "verify", "evidence"} {
 		if r := run("", cmd, "--bogus"); r.code != ExitUsage {
 			t.Errorf("%s --bogus: %+v", cmd, r)
 		}

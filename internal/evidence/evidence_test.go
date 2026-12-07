@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pigfox/pigfox-guard/internal/guard"
+	"github.com/pigfox/pigfox-guard/internal/ingest"
 	"github.com/pigfox/pigfox-guard/internal/ledger"
 	"github.com/pigfox/pigfox-guard/internal/policy"
 )
@@ -81,6 +82,26 @@ func Fixture(t *testing.T) []ledger.Entry {
 	if _, err := g.Record(guard.Event{Kind: "deploy", Repo: "example.com/acme/project", Sha: sha, Env: "production", Actor: "ci"}); err != nil {
 		t.Fatal(err)
 	}
+	// GitHub and CI events from the ingest fixtures: one merge with an
+	// approving review and passing gates, one with neither.
+	for _, name := range []string{"github-events.json", "ci-results.json"} {
+		data, err := os.ReadFile(filepath.Join("..", "ingest", "testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []ledger.Entry
+		if name == "ci-results.json" {
+			rows, err = ingest.CI(data)
+		} else {
+			rows, _, err = ingest.GitHub(data)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ingest.Store(l, rows); err != nil {
+			t.Fatal(err)
+		}
+	}
 	rows, err := l.Query("")
 	if err != nil {
 		t.Fatal(err)
@@ -109,9 +130,10 @@ func golden(t *testing.T, name string, got []byte) {
 
 func TestReportGolden(t *testing.T) {
 	r := Build(Fixture(t), key, from, to, generated)
-	if r.Rows != 12 || r.Decisions[policy.Allow] != 4 || r.Decisions[policy.Deny] != 3 || r.Decisions[policy.Ask] != 1 ||
+	if r.Rows != 25 || r.Decisions[policy.Allow] != 4 || r.Decisions[policy.Deny] != 3 || r.Decisions[policy.Ask] != 1 ||
 		r.Decisions[policy.Approval] != 1 || len(r.Approvals) != 1 || !r.Approvals[0].Used || !r.Approvals[0].SignatureValid ||
-		len(r.Changes) != 2 || !r.Chain.OK() {
+		len(r.Changes) != 6 || !r.Chain.OK() || len(r.Control.Merges) != 2 || r.Control.Approved != 1 ||
+		r.Control.GatesPassed != 1 || r.Control.WithExceptions != 1 || r.Control.Deploys != 3 || r.Control.DeploysFailed != 1 {
 		t.Errorf("report: %+v", r)
 	}
 	var md, js bytes.Buffer
@@ -177,7 +199,7 @@ func TestBrokenAndEmpty(t *testing.T) {
 	empty := Build(nil, key, from, to, generated)
 	md.Reset()
 	WriteMarkdown(&md, empty)
-	if n := strings.Count(md.String(), "None in this period."); n != 3 {
+	if n := strings.Count(md.String(), "None in this period."); n != 5 {
 		t.Errorf("empty report has %d 'None' sections:\n%s", n, md.String())
 	}
 }
@@ -210,5 +232,45 @@ func TestEscaping(t *testing.T) {
 	}
 	if got := target(ledger.Entry{Path: "/p"}); got != "/p" {
 		t.Errorf("target = %q", got)
+	}
+}
+
+func TestChangeControlEdgeCases(t *testing.T) {
+	head := strings.Repeat("1", 40)
+	merge := strings.Repeat("2", 40)
+	det := func(d ingest.Detail) string { b, _ := json.Marshal(d); return string(b) }
+	at := func(m int) string { return time.Date(2026, 11, 30, 10, m, 0, 0, time.UTC).Format(ledger.TimeFormat) }
+	rows := []ledger.Entry{
+		// bob approves, then requests changes; carol approves; all before the merge
+		{Kind: ledger.KindPRReview, Decision: "approved", Actor: "bob", Repo: "r", Detail: det(ingest.Detail{PR: 5, EventTime: at(1)})},
+		{Kind: ledger.KindPRReview, Decision: "changes_requested", Actor: "bob", Repo: "r", Detail: det(ingest.Detail{PR: 5, EventTime: at(2)})},
+		{Kind: ledger.KindPRReview, Decision: "approved", Actor: "carol", Repo: "r", Detail: det(ingest.Detail{PR: 5, EventTime: at(3)})},
+		// an approval after the merge, one on another PR, one in another repo: none count
+		{Kind: ledger.KindPRReview, Decision: "approved", Actor: "bob", Repo: "r", Detail: det(ingest.Detail{PR: 5, EventTime: at(30)})},
+		{Kind: ledger.KindPRReview, Decision: "approved", Actor: "dan", Repo: "r", Detail: det(ingest.Detail{PR: 6, EventTime: at(3)})},
+		{Kind: ledger.KindPRReview, Decision: "approved", Actor: "erin", Repo: "other", Detail: det(ingest.Detail{PR: 5, EventTime: at(3)})},
+		// only a skipped gate on the head commit; a pass on another commit
+		{Kind: ledger.KindCIGate, Decision: "skipped", Repo: "r", Sha: head, Detail: det(ingest.Detail{Gate: "test", EventTime: at(4)})},
+		{Kind: ledger.KindCIGate, Decision: "pass", Repo: "r", Sha: merge, Detail: det(ingest.Detail{Gate: "lint", EventTime: at(4)})},
+		{Kind: ledger.KindPRMerged, Decision: "merged", Actor: "carol", Repo: "r", Sha: merge, TS: at(20),
+			Detail: det(ingest.Detail{PR: 5, HeadSha: head, Base: "main", Ref: "main", EventTime: at(10)})},
+	}
+	for i := range rows {
+		rows[i].Seq = int64(i + 1)
+		if rows[i].TS == "" {
+			rows[i].TS = at(0)
+		}
+	}
+	r := Build(rows, key, from, to, generated)
+	if len(r.Control.Merges) != 1 {
+		t.Fatalf("merges: %+v", r.Control)
+	}
+	m := r.Control.Merges[0]
+	if m.Approved || strings.Join(m.ApprovedBy, ",") != "carol" || m.GateStatus != "none" || len(m.Exceptions) != 2 ||
+		!strings.Contains(m.Exceptions[0], "changes requested by bob") || !strings.Contains(m.Exceptions[1], "no passing CI gate") {
+		t.Errorf("merge review: %+v", m)
+	}
+	if r.Changes[0].Time != at(10) || r.Changes[0].Ref != "main" {
+		t.Errorf("change uses the payload time: %+v", r.Changes[0])
 	}
 }

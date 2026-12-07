@@ -36,6 +36,11 @@ const (
 	// KindQuery is a check an agent asked for through the MCP server; it is
 	// written only when the policy sets mcp.record_queries.
 	KindQuery = "query"
+	// Kinds written by ingest from GitHub and CI exports.
+	KindPROpened = "pr_opened"
+	KindPRMerged = "pr_merged"
+	KindPRReview = "pr_review"
+	KindCIGate   = "ci_gate"
 )
 
 // Entry is one ledger row.
@@ -56,11 +61,23 @@ type Entry struct {
 	Repo        string `json:"repo"`
 	Sha         string `json:"sha"`
 	Detail      string `json:"detail"`
-	PrevHash    string `json:"prev_hash"`
-	Hash        string `json:"-"`
+	// EventID is the dedupe key of an ingested event (schema version 2).
+	// It is left out of the hashed JSON when empty, so rows written before
+	// the column existed keep their hashes.
+	EventID  string `json:"event_id,omitempty"`
+	PrevHash string `json:"prev_hash"`
+	Hash     string `json:"-"`
 }
 
-const columns = "seq, ts, kind, decision, actor, tool, command, path, cwd, rule, reason, approval_id, request_hash, repo, sha, detail, prev_hash, hash"
+// SchemaVersion is the ledger schema this build writes (PRAGMA
+// user_version). Version 1 had no event_id column; Open adds it.
+const SchemaVersion = 2
+
+// ErrDuplicate is returned by Append for an EventID that is already in the
+// ledger.
+var ErrDuplicate = errors.New("ledger: event already recorded")
+
+const columns = "seq, ts, kind, decision, actor, tool, command, path, cwd, rule, reason, approval_id, request_hash, repo, sha, detail, event_id, prev_hash, hash"
 
 const schema = `
 CREATE TABLE IF NOT EXISTS ledger (
@@ -80,9 +97,18 @@ CREATE TABLE IF NOT EXISTS ledger (
   repo         TEXT NOT NULL DEFAULT '',
   sha          TEXT NOT NULL DEFAULT '',
   detail       TEXT NOT NULL DEFAULT '',
+  event_id     TEXT NOT NULL DEFAULT '',
   prev_hash    TEXT NOT NULL,
   hash         TEXT NOT NULL
 );
+`
+
+// migrateV2 adds the event_id column to a version 1 ledger. ALTER TABLE
+// ADD COLUMN fires no UPDATE trigger and changes no existing value.
+const migrateV2 = `ALTER TABLE ledger ADD COLUMN event_id TEXT NOT NULL DEFAULT ''`
+
+const indexes = `
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_event ON ledger(event_id) WHERE event_id != '';
 CREATE INDEX IF NOT EXISTS ledger_ts ON ledger(ts);
 CREATE INDEX IF NOT EXISTS ledger_request ON ledger(request_hash);
 CREATE INDEX IF NOT EXISTS ledger_approval ON ledger(approval_id);
@@ -90,23 +116,44 @@ CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON ledger
 BEGIN SELECT RAISE(ABORT, 'pigfox-guard ledger is append-only: UPDATE refused'); END;
 CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON ledger
 BEGIN SELECT RAISE(ABORT, 'pigfox-guard ledger is append-only: DELETE refused'); END;
+PRAGMA user_version = 2;
 `
 
 // Ledger is an open ledger database.
 type Ledger struct {
-	DB  *sql.DB
-	now func() time.Time
+	DB   *sql.DB
+	now  func() time.Time
+	cols string
 }
 
-// Open opens (and creates if needed) the ledger at path.
+func hasEventID(db *sql.DB) (bool, error) {
+	var n int
+	err := db.QueryRow("SELECT count(*) FROM pragma_table_info('ledger') WHERE name = 'event_id'").Scan(&n)
+	return n > 0, err
+}
+
+// Open opens (and creates if needed) the ledger at path, upgrading an older
+// schema in place.
 func Open(path string) (*Ledger, error) {
 	dsn := "file:" + path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_txlock=immediate"
 	db, _ := sql.Open("sqlite", dsn) // fails only for an unregistered driver
-	if _, err := db.Exec(schema); err != nil {
+	fail := func(err error) (*Ledger, error) {
 		db.Close()
 		return nil, fmt.Errorf("ledger: %w", err)
 	}
-	return &Ledger{DB: db, now: time.Now}, nil
+	if _, err := db.Exec(schema); err != nil {
+		return fail(err)
+	}
+	ok, _ := hasEventID(db) // the table exists: the schema statement succeeded
+	if !ok {
+		if _, err := db.Exec(migrateV2); err != nil {
+			return fail(err)
+		}
+	}
+	if _, err := db.Exec(indexes); err != nil {
+		return fail(err)
+	}
+	return &Ledger{DB: db, now: time.Now, cols: columns}, nil
 }
 
 // OpenReadOnly opens an existing ledger without the right to change it:
@@ -118,7 +165,11 @@ func OpenReadOnly(path string) (*Ledger, error) {
 		db.Close()
 		return nil, fmt.Errorf("ledger: %w", err)
 	}
-	return &Ledger{DB: db, now: time.Now}, nil
+	cols := columns
+	if ok, _ := hasEventID(db); !ok { // version 1, which a read-only connection cannot upgrade
+		cols = strings.Replace(columns, "event_id", "'' AS event_id", 1)
+	}
+	return &Ledger{DB: db, now: time.Now, cols: cols}, nil
 }
 
 // SetClock replaces the clock used for new rows (for tests and fixtures).
@@ -149,15 +200,22 @@ func (l *Ledger) Append(e Entry) (Entry, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return e, fmt.Errorf("ledger: %w", err)
 	}
+	if e.EventID != "" {
+		var n int
+		_ = tx.QueryRow("SELECT count(*) FROM ledger WHERE event_id = ?", e.EventID).Scan(&n) // the head read above succeeded
+		if n > 0 {
+			return e, ErrDuplicate
+		}
+	}
 	e.Seq = seq + 1
 	e.PrevHash = prev
 	if e.TS == "" {
 		e.TS = l.now().UTC().Format(TimeFormat)
 	}
 	e.Hash = HashOf(e)
-	_, err = tx.Exec("INSERT INTO ledger ("+columns+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+	_, err = tx.Exec("INSERT INTO ledger ("+columns+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
 		e.Seq, e.TS, e.Kind, e.Decision, e.Actor, e.Tool, e.Command, e.Path, e.Cwd, e.Rule, e.Reason,
-		e.ApprovalID, e.RequestHash, e.Repo, e.Sha, e.Detail, e.PrevHash, e.Hash)
+		e.ApprovalID, e.RequestHash, e.Repo, e.Sha, e.Detail, e.EventID, e.PrevHash, e.Hash)
 	if err != nil {
 		return e, fmt.Errorf("ledger: %w", err)
 	}
@@ -167,7 +225,7 @@ func (l *Ledger) Append(e Entry) (Entry, error) {
 // Query returns the rows matching where (an SQL condition over the ledger
 // columns, with ? placeholders), in sequence order.
 func (l *Ledger) Query(where string, args ...any) ([]Entry, error) {
-	q := "SELECT " + columns + " FROM ledger"
+	q := "SELECT " + l.cols + " FROM ledger"
 	if where != "" {
 		q += " WHERE " + where
 	}
@@ -181,7 +239,7 @@ func (l *Ledger) Query(where string, args ...any) ([]Entry, error) {
 		var e Entry
 		err := rows.Scan(&e.Seq, &e.TS, &e.Kind, &e.Decision, &e.Actor, &e.Tool, &e.Command, &e.Path,
 			&e.Cwd, &e.Rule, &e.Reason, &e.ApprovalID, &e.RequestHash, &e.Repo, &e.Sha, &e.Detail,
-			&e.PrevHash, &e.Hash)
+			&e.EventID, &e.PrevHash, &e.Hash)
 		if err != nil {
 			return nil, fmt.Errorf("ledger: %w", err)
 		}

@@ -1,0 +1,47 @@
+[
+  {
+    "repo": "acme/widget",
+    "sha": "f6332115f437cf1bbb28b5bdadfd85d69a66bd6f",
+    "branch": "feature/login-rate-limit",
+    "pr": 12,
+    "run_id": "8812345601",
+    "actor": "github-actions",
+    "gates": [
+      {
+        "name": "go test",
+        "result": "pass",
+        "finished_at": "2026-11-30T10:20:00Z"
+      },
+      {
+        "name": "go vet",
+        "result": "pass",
+        "finished_at": "2026-11-30T10:21:00Z"
+      },
+      {
+        "name": "govulncheck",
+        "result": "skipped",
+        "finished_at": "2026-11-30T10:21:30Z"
+      }
+    ]
+  },
+  {
+    "repo": "acme/widget",
+    "sha": "1ebbb70c25d61062ed95c419f1100f6c7188c6f8",
+    "branch": "hotfix/typo",
+    "pr": 13,
+    "run_id": "8812345602",
+    "actor": "github-actions",
+    "gates": [
+      {
+        "name": "go test",
+        "result": "failure",
+        "finished_at": "2026-11-30T13:10:00Z"
+      },
+      {
+        "name": "go vet",
+        "result": "success",
+        "finished_at": "2026-11-30T13:11:00Z"
+      }
+    ]
+  }
+]

@@ -16,6 +16,7 @@ import (
 	"github.com/pigfox/pigfox-guard/internal/approval"
 	"github.com/pigfox/pigfox-guard/internal/evidence"
 	"github.com/pigfox/pigfox-guard/internal/guard"
+	"github.com/pigfox/pigfox-guard/internal/ingest"
 	"github.com/pigfox/pigfox-guard/internal/ledger"
 	"github.com/pigfox/pigfox-guard/internal/mcp"
 	"github.com/pigfox/pigfox-guard/internal/policy"
@@ -57,6 +58,7 @@ Usage:
   pigfox-guard approve <approval-id> --by <name> [--dir DIR]
   pigfox-guard pending [--dir DIR]
   pigfox-guard record --kind merge|deploy --repo <repo> --sha <sha> [--ref R] [--env E] [--actor A] [--note N] [--dir DIR]
+  pigfox-guard ingest github|ci <file.json|-> [--dir DIR]
   pigfox-guard verify [--dir DIR] [--json]
   pigfox-guard evidence --from <date> --to <date> [--format md|json] [--out FILE] [--dir DIR]
   pigfox-guard version
@@ -80,7 +82,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	cmds := map[string]func(env, []string) int{
 		"init": cmdInit, "check": cmdCheck, "hook": cmdHook, "approve": cmdApprove,
-		"pending": cmdPending, "mcp": cmdMCP, "record": cmdRecord, "verify": cmdVerify, "evidence": cmdEvidence,
+		"pending": cmdPending, "mcp": cmdMCP, "record": cmdRecord, "ingest": cmdIngest, "verify": cmdVerify, "evidence": cmdEvidence,
 	}
 	switch args[0] {
 	case "version", "--version":
@@ -477,6 +479,53 @@ func cmdRecord(e env, args []string) int {
 			return fail(e, err)
 		}
 		fmt.Fprintf(e.stdout, "recorded %s %s@%s as row %d\n", row.Kind, row.Repo, row.Sha, row.Seq)
+		return 0
+	})
+}
+
+// ---- ingest ----
+
+func cmdIngest(e env, args []string) int {
+	fs := newFlags(e, "ingest")
+	dir := stateFlag(fs)
+	pos, err := parse(fs, args)
+	if err != nil {
+		return ExitUsage
+	}
+	if len(pos) != 2 || (pos[0] != "github" && pos[0] != "ci") {
+		fmt.Fprintln(e.stderr, "pigfox-guard ingest: usage: pigfox-guard ingest github|ci <file.json|->")
+		return ExitUsage
+	}
+	var data []byte
+	if pos[1] == "-" {
+		data, err = ingest.Read(e.stdin)
+	} else {
+		var f *os.File
+		if f, err = os.Open(pos[1]); err == nil {
+			data, err = ingest.Read(f)
+			f.Close()
+		}
+	}
+	if err != nil {
+		return fail(e, err)
+	}
+	var rows []ledger.Entry
+	skipped := 0
+	if pos[0] == "github" {
+		rows, skipped, err = ingest.GitHub(data)
+	} else {
+		rows, err = ingest.CI(data)
+	}
+	if err != nil {
+		return fail(e, fmt.Errorf("%s input refused, nothing recorded: %w", pos[0], err))
+	}
+	return withGuard(e, *dir, func(g *guard.Guard) int {
+		res, err := ingest.Store(g.Ledger, rows)
+		if err != nil {
+			return fail(e, err)
+		}
+		fmt.Fprintf(e.stdout, "ingested %s: %d added, %d already recorded, %d skipped (event or action not tracked)\n",
+			pos[0], res.Added, res.Duplicates, skipped)
 		return 0
 	})
 }

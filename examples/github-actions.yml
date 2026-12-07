@@ -1,0 +1,104 @@
+# Example only: a GitHub Actions workflow that records CI gate results and
+# pull request events in a pigfox-guard ledger. Nothing in this repository
+# enables it. Copy it to .github/workflows/ in your own project, review it,
+# and adjust the gates and the ledger location before you turn it on.
+#
+# The ledger has to live somewhere that outlasts a job. This example assumes
+# a self-hosted runner where PIGFOX_GUARD_DIR (a repository variable) points
+# at the project's .pigfox-guard directory. On GitHub-hosted runners, keep
+# the uploaded artifacts instead and run `pigfox-guard ingest` on them where
+# the ledger lives.
+#
+# Security: the gates job runs the pull request's code. On a public
+# repository, do not run pull requests from forks on a self-hosted runner.
+#
+# It needs no token beyond the default read-only GITHUB_TOKEN and sends
+# nothing anywhere: `pigfox-guard ingest` only reads a local file.
+name: pigfox-guard evidence
+
+on:
+  pull_request:
+    types: [opened, closed]
+  pull_request_review:
+    types: [submitted]
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    if: github.event_name == 'pull_request' && github.event.action == 'opened'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      # Each gate records its own result; a failing gate does not stop the
+      # others, so every result reaches the ledger.
+      - name: go test
+        id: test
+        continue-on-error: true
+        run: go test ./...
+      - name: go vet
+        id: vet
+        continue-on-error: true
+        run: go vet ./...
+
+      - name: Write gate results
+        env:
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+          TEST: ${{ steps.test.outcome }}
+          VET: ${{ steps.vet.outcome }}
+        run: |
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          jq -n --arg repo "$REPO" --arg sha "$SHA" --arg branch "$BRANCH" --argjson pr "$PR" \
+            --arg run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --arg actor "$GITHUB_ACTOR" \
+            --arg test "$TEST" --arg vet "$VET" --arg now "$now" \
+            '{repo: $repo, sha: $sha, branch: $branch, pr: $pr, run_id: $run, actor: $actor,
+              gates: [{name: "go test", result: $test, finished_at: $now},
+                      {name: "go vet", result: $vet, finished_at: $now}]}' > gate-results.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gate-results
+          path: gate-results.json
+
+      - name: Record gate results in the ledger
+        if: vars.PIGFOX_GUARD_DIR != ''
+        env:
+          AGENTGUARD_DIR: ${{ vars.PIGFOX_GUARD_DIR }}
+        run: pigfox-guard ingest ci gate-results.json
+
+      - name: Fail if a gate failed
+        if: steps.test.outcome != 'success' || steps.vet.outcome != 'success'
+        run: exit 1
+
+  events:
+    # Pull request opened and merged, reviews and deployment statuses: save
+    # the event the way a webhook would deliver it, then ingest it.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Save the event
+        run: |
+          jq -n --arg event "$GITHUB_EVENT_NAME" --arg delivery "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --slurpfile payload "$GITHUB_EVENT_PATH" \
+            '{event: $event, delivery: $delivery, payload: $payload[0]}' > github-event.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: github-event-${{ github.run_id }}-${{ github.run_attempt }}
+          path: github-event.json
+
+      - name: Record the event in the ledger
+        if: vars.PIGFOX_GUARD_DIR != ''
+        env:
+          AGENTGUARD_DIR: ${{ vars.PIGFOX_GUARD_DIR }}
+        run: pigfox-guard ingest github github-event.json

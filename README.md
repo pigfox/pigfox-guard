@@ -335,10 +335,11 @@ Literal words in a form cannot contain spaces.
 `.pigfox-guard/ledger.db` holds one SQLite table, `ledger`. Each row stores:
 
 - `seq` and `ts` (UTC, fixed width);
-- `kind`: `decision`, `approval`, `merge`, `deploy` or `query` (an MCP
-  check, only with `mcp.record_queries`);
+- `kind`: `decision`, `approval`, `merge`, `deploy`, `query` (an MCP
+  check, only with `mcp.record_queries`), or the ingested kinds
+  `pr_opened`, `pr_merged`, `pr_review` and `ci_gate`;
 - `decision`, `actor`, `tool`, `command`, `path`, `cwd`, `rule`, `reason`;
-- `approval_id`, `request_hash`, `repo`, `sha`, `detail`;
+- `approval_id`, `request_hash`, `repo`, `sha`, `detail`, `event_id`;
 - `prev_hash` and `hash`.
 
 Integrity is protected two ways:
@@ -355,7 +356,71 @@ cleanly.
 
 `pigfox-guard record --kind merge|deploy --repo <repo> --sha <full sha> [--ref]
 [--env] [--actor] [--note]` is for CI. Call it from your merge and deploy
-jobs so changes land in the same ledger.
+jobs so changes land in the same ledger. For pull requests, reviews and
+gate results, use `ingest` (next section).
+
+Schema version 2 (`PRAGMA user_version`) adds an `event_id` column, the
+dedupe key of ingested events, with a unique index. Opening a version 1
+ledger read-write adds the column in place; existing rows are not touched
+and still verify, because an empty `event_id` is left out of the hashed
+JSON.
+
+## Ingesting GitHub and CI events
+
+```sh
+pigfox-guard ingest github events.json     # or - for stdin
+pigfox-guard ingest ci gate-results.json
+```
+
+`ingest` reads a file you exported or saved. It makes no network calls,
+needs no GitHub token and runs no webhook listener.
+
+**GitHub** input is one delivery or an array of them, each the webhook's
+`X-GitHub-Event` and `X-GitHub-Delivery` headers plus its JSON body:
+
+```json
+[{"event": "pull_request", "delivery": "9f0a1b2c-...", "payload": {"action": "closed", "pull_request": {"...": "..."}}}]
+```
+
+| Event and action | Ledger row | Actor | Sha |
+|---|---|---|---|
+| `pull_request` `opened` | `pr_opened` | the author | head commit |
+| `pull_request` `closed` with `merged: true` | `pr_merged` | `merged_by` | merge commit (head commit in the detail) |
+| `pull_request_review` `submitted` | `pr_review` (approved, changes_requested, commented, dismissed) | the reviewer | reviewed commit |
+| `deployment_status` | `deploy` (success, failure, error, ...) | the status creator | deployed commit |
+
+Other events and actions are counted as skipped. Payload field names follow
+GitHub's [webhook reference](https://docs.github.com/en/webhooks/webhook-events-and-payloads).
+
+**CI** input is one run or an array of runs:
+
+```json
+{"repo": "acme/widget", "sha": "<full sha>", "branch": "feature/x", "pr": 12, "run_id": "8812345601",
+ "actor": "github-actions", "gates": [{"name": "go test", "result": "pass", "finished_at": "2026-11-30T10:20:00Z"}]}
+```
+
+Each gate becomes a `ci_gate` row. `result` is `pass`, `fail` or `skipped`
+(`success` and `failure` are accepted; a `cancelled` gate is stored as
+`skipped`). `examples/github-actions.yml`
+shows a workflow that writes this file and calls `ingest`; it is
+documentation only and nothing in this repository enables it.
+
+How ingest treats its input:
+
+- **Idempotent.** Each event has a dedupe key (for example
+  `github:pr_merged:acme/widget#12` or `ci:<repo>:<run_id>:<gate>`). Ingesting
+  the same export again adds nothing and says how many were already recorded.
+- **Payload values are data.** Every string is stripped of control
+  characters, made valid UTF-8 and cut to a fixed length (200 characters for
+  names, 100 for people) before it is stored. Values are bound as SQL
+  parameters and never run or interpreted.
+- **All or nothing.** A sha that is not full lowercase hex, a time that is
+  not RFC 3339, a missing repository or an unknown state refuses the whole
+  file before anything is written.
+- **Two times.** A row's `ts` is when it was ingested, which decides the
+  evidence period it falls in. The payload's own time is kept as
+  `event_time` in the row's detail, and the CC8.1 checks use it to decide
+  what happened before a merge.
 
 ## Evidence export
 
@@ -370,7 +435,11 @@ contains:
 - every refusal, with its rule and reason;
 - every approval: who, when, what, whether the signature is valid, and
   whether it was used;
-- merges and deploys, with full shas;
+- merges and deploys, with full shas and deploy status;
+- change management (CC8.1) for pull request merges ingested from GitHub:
+  whether each had an approving review and passing CI gates on the merged
+  head commit before the merge, with every merge that did not listed as an
+  exception;
 - the chain and signature verification result;
 - a SOC 2 Trust Services Criteria mapping.
 
@@ -393,6 +462,22 @@ Here is an excerpt of the report generated from the test fixture
 |---|---|---|---|---|---|---|---|---|
 | 10 | ap-0123456789ab | Jane Doe | 2026-11-30T09:09:00.000000000Z | 2026-11-30T10:09:00.000000000Z | publish | `git push origin main` | valid | true |
 
+## Change management (CC8.1)
+
+Pull request merges ingested from GitHub, each checked for an approving review and for passing CI gates on the merged head commit, both before the merge (by payload time).
+
+| Row | Merged at | Repo | PR | Merge sha | Head sha | Merged by | Approved by | CI gates |
+|---|---|---|---|---|---|---|---|---|
+| 17 | 2026-11-30T12:00:00.000000000Z | acme/widget | #12 | `4d3c1fa455b3937a29483c8b19df366bfaf91728` | `f6332115f437cf1bbb28b5bdadfd85d69a66bd6f` | reviewer-bob | reviewer-bob | go test: pass, go vet: pass, govulncheck: skipped |
+| 20 | 2026-11-30T13:20:00.000000000Z | acme/widget | #13 | `8a5fc43c9716658cd5f4fd4f06209eb18508175d` | `1ebbb70c25d61062ed95c419f1100f6c7188c6f8` | dev-carol |  | go test: fail, go vet: pass |
+
+### Exceptions
+
+| Row | Repo | PR | Merge sha | Exception |
+|---|---|---|---|---|
+| 20 | acme/widget | #13 | `8a5fc43c9716658cd5f4fd4f06209eb18508175d` | no approving review before the merge |
+| 20 | acme/widget | #13 | `8a5fc43c9716658cd5f4fd4f06209eb18508175d` | CI gate failed on the merged commit: go test |
+
 ## SOC 2 Trust Services Criteria mapping
 
 > This mapping is guidance for organizing evidence. It is not an auditor's opinion, and it does not by itself show that any control is designed or operating effectively.
@@ -402,8 +487,8 @@ Here is an excerpt of the report generated from the test fixture
 | CC6.1 | Logical access security software, infrastructure and architectures | Every agent tool call was checked against a versioned default-deny policy. Calls: 9; allowed: 4; refused: 4; sent to a person to confirm: 1. |
 | CC6.3 | Access is authorized, modified or removed based on roles and least privilege | Actions classed as send, spend, publish or delete needed a named human approval. Requests held: 1; signed approvals: 1; approved calls run, each approval used once: 1. |
 | CC6.7 | Transmission, movement and removal of information is restricted | Reads and writes of forbidden paths (secrets, keys, pigfox-guard's own files) were refused. Refusals: 1. |
-| CC7.2 | System components are monitored for anomalies | Decisions are kept in an append-only, hash-chained ledger and refusals are listed in this report. Rows in period: 12; chain verification: intact. |
-| CC8.1 | Changes are authorized, designed, tested, approved and implemented | Merges and deploys were recorded with full commit shas. Merges: 1; deploys: 1. |
+| CC7.2 | System components are monitored for anomalies | Decisions are kept in an append-only, hash-chained ledger and refusals are listed in this report. Rows in period: 25; chain verification: intact. |
+| CC8.1 | Changes are authorized, designed, tested, approved and implemented | Merges and deploys were recorded with full commit shas. Merges: 3; deploys: 3 (failed: 1). Pull request merges: 2; with an approving review before the merge: 1; with CI gates passed on the merged commit before the merge: 1; with exceptions: 1 (listed under Change management). |
 ```
 
 The mapping is a starting point for your own control narrative. It is
