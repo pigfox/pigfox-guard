@@ -365,6 +365,51 @@ ledger read-write adds the column in place; existing rows are not touched
 and still verify, because an empty `event_id` is left out of the hashed
 JSON.
 
+## Anchoring the chain head
+
+The hash chain catches a changed row, but someone who can write the whole
+SQLite file can rebuild every hash from scratch, and `verify` then passes. An
+anchor catches that, because it is kept somewhere else. (Hashes are
+shortened here.)
+
+```text
+$ pigfox-guard anchor ~/anchors/2026-12-07.json
+wrote /home/dev/anchors/2026-12-07.json: 42 rows, head 3b1f...e09a, signed 2026-12-07T18:00:00.000000000Z
+
+$ pigfox-guard anchor --verify ~/anchors/2026-12-07.json
+anchor OK: row 42 still has head 3b1f...e09a (anchored 2026-12-07T18:00:00.000000000Z); the ledger now has 57 rows
+```
+
+The checkpoint is one line of JSON: the row count, the head hash (the hash
+of the last row), the UTC time, an ed25519 public key and the signature.
+`anchor` never overwrites an existing file and refuses a broken chain.
+`anchor --verify` passes only when the signature is valid for this project's
+key and the current chain still has the anchored head at the anchored row,
+so the anchored chain is a prefix of today's. It fails, exit code 1, if the
+checkpoint file was edited, if it was signed with another key, if rows were
+cut off, or if the ledger was rewritten, even with a fully recomputed chain.
+
+The signing key is derived from `.pigfox-guard/key` (the ed25519 seed is
+SHA-256 of a fixed label and that key), so there is no second secret to keep.
+The public key in the checkpoint lets anyone check the signature, but only
+someone with the key file can make a checkpoint that `anchor --verify`
+accepts.
+
+pigfox-guard publishes nothing. An anchor is only as good as the place you
+keep it, so put a copy where the machine holding the ledger cannot change
+it, for example:
+
+- **A git tag** in a repository the agent cannot push to:
+  `git tag -a ledger-2026-12-07 -F ~/anchors/2026-12-07.json`, then push the
+  tag yourself.
+- **A gist or an issue comment**, pasted by hand; the host keeps the time
+  and the edit history.
+- **On paper**: print the line, or just the row count and head hash, and
+  file it with your other audit records.
+
+Anchor on a schedule that suits your audit period, for example daily or at
+each release, and keep every checkpoint.
+
 ## Ingesting GitHub and CI events
 
 ```sh
@@ -515,9 +560,10 @@ Read these before relying on pigfox-guard.
 - **Tamper-evident, not tamper-proof.** Someone who can write the database
   file can drop the triggers and rewrite the chain from some row onward with
   fresh hashes, or cut rows off the end. `verify` cannot see either from
-  inside the file. To catch it, anchor the head hash somewhere else from
-  time to time, for example by keeping `pigfox-guard verify --json` output in
-  CI logs or another system.
+  inside the file. `pigfox-guard anchor` catches it for every row up to the
+  last checkpoint you kept elsewhere; rows written after that checkpoint are
+  only as safe as the file. Someone who also holds the key file can sign a
+  new checkpoint, so keep the copies out of their reach.
 - **Conservative parsing.** pigfox-guard refuses much valid shell, such as
   variables, globs, loops and here-documents, because it cannot check them
   statically. Put complex steps in a reviewed script and allow that exact

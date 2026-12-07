@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pigfox/pigfox-guard/internal/anchor"
 	"github.com/pigfox/pigfox-guard/internal/approval"
 	"github.com/pigfox/pigfox-guard/internal/evidence"
 	"github.com/pigfox/pigfox-guard/internal/guard"
@@ -60,6 +61,7 @@ Usage:
   pigfox-guard record --kind merge|deploy --repo <repo> --sha <sha> [--ref R] [--env E] [--actor A] [--note N] [--dir DIR]
   pigfox-guard ingest github|ci <file.json|-> [--dir DIR]
   pigfox-guard verify [--dir DIR] [--json]
+  pigfox-guard anchor [--verify] <checkpoint-file> [--dir DIR]
   pigfox-guard evidence --from <date> --to <date> [--format md|json] [--out FILE] [--dir DIR]
   pigfox-guard version
 
@@ -82,7 +84,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	cmds := map[string]func(env, []string) int{
 		"init": cmdInit, "check": cmdCheck, "hook": cmdHook, "approve": cmdApprove,
-		"pending": cmdPending, "mcp": cmdMCP, "record": cmdRecord, "ingest": cmdIngest, "verify": cmdVerify, "evidence": cmdEvidence,
+		"pending": cmdPending, "mcp": cmdMCP, "record": cmdRecord, "ingest": cmdIngest, "anchor": cmdAnchor, "verify": cmdVerify, "evidence": cmdEvidence,
 	}
 	switch args[0] {
 	case "version", "--version":
@@ -562,6 +564,50 @@ func cmdVerify(e env, args []string) int {
 			fmt.Fprintf(e.stdout, "invalid approval signatures in rows %v\n", c.BadApproval)
 		}
 		return code
+	})
+}
+
+// ---- anchor ----
+
+func cmdAnchor(e env, args []string) int {
+	fs := newFlags(e, "anchor")
+	dir := stateFlag(fs)
+	check := fs.Bool("verify", false, "check a checkpoint against the current ledger instead of writing one")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return ExitUsage
+	}
+	if len(pos) != 1 {
+		fmt.Fprintln(e.stderr, "pigfox-guard anchor: usage: pigfox-guard anchor [--verify] <checkpoint-file>")
+		return ExitUsage
+	}
+	return withGuard(e, *dir, func(g *guard.Guard) int {
+		rows, err := g.Ledger.Query("")
+		if err != nil {
+			return fail(e, err)
+		}
+		if *check {
+			c, err := anchor.Read(pos[0])
+			if err == nil {
+				err = anchor.Verify(g.Key, c, rows)
+			}
+			if err != nil {
+				fmt.Fprintln(e.stdout, "anchor FAILED:", err)
+				return 1
+			}
+			fmt.Fprintf(e.stdout, "anchor OK: row %d still has head %s (anchored %s); the ledger now has %d rows\n", c.Rows, c.Head, c.Time, len(rows))
+			return 0
+		}
+		c, err := anchor.Make(g.Key, rows, Now())
+		if err == nil {
+			err = anchor.Write(pos[0], c)
+		}
+		if err != nil {
+			return fail(e, err)
+		}
+		fmt.Fprintf(e.stdout, "wrote %s: %d rows, head %s, signed %s\n", pos[0], c.Rows, c.Head, c.Time)
+		fmt.Fprintln(e.stdout, "Keep a copy somewhere the ledger's host cannot change (see README, Anchoring).")
+		return 0
 	})
 }
 

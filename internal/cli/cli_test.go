@@ -83,7 +83,7 @@ func TestTopLevel(t *testing.T) {
 	if r := run("", "frobnicate"); r.code != ExitUsage || !strings.Contains(r.stderr, `unknown command "frobnicate"`) {
 		t.Errorf("unknown: %+v", r)
 	}
-	for _, cmd := range []string{"init", "check", "hook", "mcp", "ingest", "approve", "pending", "record", "verify", "evidence"} {
+	for _, cmd := range []string{"init", "check", "hook", "mcp", "ingest", "anchor", "approve", "pending", "record", "verify", "evidence"} {
 		if r := run("", cmd, "--bogus"); r.code != ExitUsage {
 			t.Errorf("%s --bogus: %+v", cmd, r)
 		}
@@ -444,6 +444,7 @@ func TestCorruptLedger(t *testing.T) {
 		{"verify"},
 		{"evidence", "--from", "2026-01-01", "--to", "2026-01-02"},
 		{"approve", "ap-1", "--by", "Jane"},
+		{"anchor", "unused-checkpoint.json"},
 	} {
 		if r := run("", append(args, "--dir", state)...); r.code != 1 {
 			t.Errorf("%v on a corrupt ledger: %+v", args, r)
