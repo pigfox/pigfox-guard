@@ -53,6 +53,9 @@ type File struct {
 	Approvals struct {
 		Expiry string `yaml:"expiry"`
 	} `yaml:"approvals"`
+	MCP struct {
+		RecordQueries bool `yaml:"record_queries"`
+	} `yaml:"mcp"`
 }
 
 // Policy is a validated, compiled policy.
@@ -67,6 +70,9 @@ type Policy struct {
 	Home string
 	// Expiry is how long an approval stays valid.
 	Expiry time.Duration
+	// RecordQueries makes the MCP server write a query row for each check
+	// an agent asks for. Off by default: the server then writes nothing.
+	RecordQueries bool
 
 	def       string
 	allow     []rule
@@ -125,6 +131,8 @@ func Compile(f *File, root, stateDir, home string) (*Policy, error) {
 		def:       Deny,
 		toolAllow: map[string]bool{},
 		toolAsk:   map[string]bool{},
+
+		RecordQueries: f.MCP.RecordQueries,
 	}
 	switch f.Default {
 	case "", Deny:

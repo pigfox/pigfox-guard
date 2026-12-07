@@ -213,3 +213,27 @@ func TestErrors(t *testing.T) {
 		t.Error("Append to a corrupt table: want error")
 	}
 }
+
+func TestOpenReadOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "l.db")
+	if _, err := OpenReadOnly(path); err == nil {
+		t.Error("missing ledger: want error")
+	}
+	l, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Append(Entry{Kind: KindDecision})
+	l.Close()
+	ro, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if res, err := ro.Verify(); err != nil || !res.OK || res.Rows != 1 {
+		t.Errorf("verify read-only: %+v, %v", res, err)
+	}
+	if _, err := ro.Append(Entry{Kind: KindDecision}); err == nil {
+		t.Error("read-only append: want error")
+	}
+}

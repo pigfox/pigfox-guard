@@ -1,0 +1,17 @@
+{
+  "id": 1,
+  "jsonrpc": "2.0",
+  "result": {
+    "capabilities": {
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "instructions": "pigfox-guard answers whether this project's policy allows a command or a file access before you try it. Call check_command or check_path first; a deny will also be refused when you try. The server never runs anything.",
+    "protocolVersion": "2025-06-18",
+    "serverInfo": {
+      "name": "pigfox-guard",
+      "version": "test"
+    }
+  }
+}

@@ -27,8 +27,9 @@ the controls a person would have:
 - **Evidence.** One command writes a Markdown or JSON report for a date
   range, with a section that maps the evidence to SOC 2 criteria.
 
-It runs as a [Claude Code PreToolUse hook](https://code.claude.com/docs/en/hooks)
-and ships as a single Go binary.
+It runs as a [Claude Code PreToolUse hook](https://code.claude.com/docs/en/hooks),
+offers a read-only MCP server so an agent can ask before it acts, and ships
+as a single Go binary.
 
 > Status: early (0.1.0). The CLI and the policy format may still change.
 
@@ -176,6 +177,53 @@ How each tool is checked:
 | Tools in `tools.allow` / `tools.ask` | allowed or prompted; `file_path` or `path` must not be forbidden |
 | Any other tool | refused (or prompted with `default: ask`) |
 
+## MCP server: "am I allowed to do X?"
+
+`pigfox-guard mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-06-18)
+server on stdio. An agent can ask it whether the policy allows a command or a
+file access **before** trying, instead of finding out from a refusal.
+
+```json
+{
+  "mcpServers": {
+    "pigfox-guard": {
+      "command": "pigfox-guard",
+      "args": ["mcp", "--dir", "/path/to/project/.pigfox-guard"]
+    }
+  }
+}
+```
+
+That is the `mcpServers` shape of a project `.mcp.json` file in Claude Code;
+other MCP clients take the same command and arguments. Without `--dir` the
+server finds `.pigfox-guard/` from its working directory, like the hook.
+`--cwd DIR` sets the directory a check uses when the agent gives none.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `check_command` | `command`, optional `cwd` | `decision`: `allow`, `deny` or `needs_approval`; `policy_outcome`, `rule`, `reason`; for `needs_approval`, `approval` is `confirm` (the agent runtime asks the person at the keyboard) or `signed` (a person must run `pigfox-guard approve`), plus the pending `approval_id` if the call was already tried |
+| `check_path` | `path`, `intent` (`read` or `write`), optional `cwd` | the same fields; `read` is checked as the `Read` tool, `write` as `Write`/`Edit` |
+| `list_approvals_needed` | none | `count` and `pending`: the requests waiting for a signed approval |
+| `verify_ledger` | none | `ok`, `rows`, `head`, and the first broken row or bad approval signatures, if any |
+
+The server answers through the same code path as the hook, so for any call
+its answer is the hook's decision. A test runs every case of the shared
+bypass tables through both and compares them.
+
+It is **read-only**. It never runs a command, never creates or signs an
+approval, never uses one up, and never edits the policy. With the default
+policy it opens the ledger read-only, so SQLite refuses any write. If the
+policy sets `mcp: {record_queries: true}`, each `check_command` and
+`check_path` call adds one `query` row (who asked, what, and the answer), and
+nothing else.
+
+It implements the subset of MCP these tools need: `initialize`,
+`notifications/initialized`, `ping`, `tools/list` and `tools/call`, as
+newline-delimited JSON-RPC 2.0. Malformed JSON, unknown methods, unknown
+tools, batches and lines over 1 MiB get JSON-RPC errors, and the server
+keeps running. A check is advice: the hook still decides when the agent
+actually makes the call.
+
 ## Policy reference
 
 `.pigfox-guard/policy.yaml`. Relative paths are relative to the project root
@@ -211,6 +259,9 @@ tools:
 
 approvals:
   expiry: 1h            # how long an approval stays usable (max 720h)
+
+mcp:
+  record_queries: false # true: the MCP server writes a query row per check
 ```
 
 ### Command forms
@@ -284,7 +335,8 @@ Literal words in a form cannot contain spaces.
 `.pigfox-guard/ledger.db` holds one SQLite table, `ledger`. Each row stores:
 
 - `seq` and `ts` (UTC, fixed width);
-- `kind`: `decision`, `approval`, `merge` or `deploy`;
+- `kind`: `decision`, `approval`, `merge`, `deploy` or `query` (an MCP
+  check, only with `mcp.record_queries`);
 - `decision`, `actor`, `tool`, `command`, `path`, `cwd`, `rule`, `reason`;
 - `approval_id`, `request_hash`, `repo`, `sha`, `detail`;
 - `prev_hash` and `hash`.

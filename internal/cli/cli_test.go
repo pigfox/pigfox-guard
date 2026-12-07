@@ -83,7 +83,7 @@ func TestTopLevel(t *testing.T) {
 	if r := run("", "frobnicate"); r.code != ExitUsage || !strings.Contains(r.stderr, `unknown command "frobnicate"`) {
 		t.Errorf("unknown: %+v", r)
 	}
-	for _, cmd := range []string{"init", "check", "hook", "approve", "pending", "record", "verify", "evidence"} {
+	for _, cmd := range []string{"init", "check", "hook", "mcp", "approve", "pending", "record", "verify", "evidence"} {
 		if r := run("", cmd, "--bogus"); r.code != ExitUsage {
 			t.Errorf("%s --bogus: %+v", cmd, r)
 		}
@@ -437,7 +437,7 @@ func TestCorruptLedger(t *testing.T) {
 	db, _ := sql.Open("sqlite", "file:"+path)
 	db.Exec(`CREATE TABLE ledger (seq TEXT, ts, kind, decision, actor, tool, command, path, cwd, rule, reason,
 		approval_id, request_hash, repo, sha, detail, prev_hash, hash);
-		INSERT INTO ledger (seq, decision, approval_id, hash) VALUES ('abc', 'approval-required', 'ap-1', 'h')`)
+		INSERT INTO ledger (seq, kind, decision, approval_id, hash) VALUES ('abc', 'decision', 'approval-required', 'ap-1', 'h')`)
 	db.Close()
 	for _, args := range [][]string{
 		{"pending"},

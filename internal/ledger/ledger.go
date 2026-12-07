@@ -33,6 +33,9 @@ const (
 	KindApproval = "approval"
 	KindMerge    = "merge"
 	KindDeploy   = "deploy"
+	// KindQuery is a check an agent asked for through the MCP server; it is
+	// written only when the policy sets mcp.record_queries.
+	KindQuery = "query"
 )
 
 // Entry is one ledger row.
@@ -100,6 +103,18 @@ func Open(path string) (*Ledger, error) {
 	dsn := "file:" + path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_txlock=immediate"
 	db, _ := sql.Open("sqlite", dsn) // fails only for an unregistered driver
 	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("ledger: %w", err)
+	}
+	return &Ledger{DB: db, now: time.Now}, nil
+}
+
+// OpenReadOnly opens an existing ledger without the right to change it:
+// SQLite refuses every write on this connection, and no schema is created.
+func OpenReadOnly(path string) (*Ledger, error) {
+	dsn := "file:" + path + "?mode=ro&_pragma=busy_timeout(10000)"
+	db, _ := sql.Open("sqlite", dsn) // fails only for an unregistered driver
+	if err := db.QueryRow("SELECT count(*) FROM ledger").Scan(new(int)); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("ledger: %w", err)
 	}

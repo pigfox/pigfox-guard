@@ -75,16 +75,46 @@ func str(m map[string]any, keys ...string) string {
 	return ""
 }
 
-// Evaluate decides c, applies any approval and records the result.
-func (g *Guard) Evaluate(c Call) (Result, error) {
+func (g *Guard) decide(c Call) (policy.Request, policy.Decision, string) {
 	req := policy.Request{
 		Tool:    c.Tool,
 		Command: str(c.Input, "command"),
 		Path:    str(c.Input, "file_path", "notebook_path", "path"),
 		Cwd:     c.Cwd,
 	}
-	d := g.Policy.Decide(req)
-	h := RequestHash(c.Tool, c.Cwd, c.Input)
+	return req, g.Policy.Decide(req), RequestHash(c.Tool, c.Cwd, c.Input)
+}
+
+// Check decides c exactly as Evaluate would, but writes nothing: it never
+// records a row, never uses up an approval and never makes an approval id.
+// An approval form returns policy.Approval with the id of a pending request
+// for the same call, if there is one, or policy.Allow when a usable signed
+// approval exists (Evaluate would then let the call through once).
+func (g *Guard) Check(c Call) (Result, error) {
+	_, d, h := g.decide(c)
+	res := Result{Outcome: d.Outcome, Reason: d.Reason, Rule: d.Rule}
+	if d.Outcome != policy.Approval {
+		return res, nil
+	}
+	rec, ok, err := g.usableApproval(h)
+	if err != nil {
+		return Result{}, err
+	}
+	if ok {
+		reason := fmt.Sprintf("approved by %s at %s (%s); the approval would be used once", rec.By, rec.ApprovedAt, rec.Action)
+		return Result{Outcome: policy.Allow, Reason: reason, Rule: d.Rule, ApprovalID: rec.ID}, nil
+	}
+	id, err := g.openRequest(h)
+	if err != nil {
+		return Result{}, err
+	}
+	res.ApprovalID = id
+	return res, nil
+}
+
+// Evaluate decides c, applies any approval and records the result.
+func (g *Guard) Evaluate(c Call) (Result, error) {
+	req, d, h := g.decide(c)
 	e := ledger.Entry{
 		Kind: ledger.KindDecision, Decision: d.Outcome, Actor: c.Actor, Tool: c.Tool,
 		Command: req.Command, Path: req.Path, Cwd: c.Cwd, Rule: d.Rule, Reason: d.Reason, RequestHash: h,
@@ -147,22 +177,27 @@ func (g *Guard) usableApproval(h string) (approval.Record, bool, error) {
 	return approval.Record{}, false, nil
 }
 
+// openRequest returns the id of the latest request for h whose approval has
+// not been used yet, or "".
+func (g *Guard) openRequest(h string) (string, error) {
+	rows, err := g.Ledger.Query("kind = ? AND decision = ? AND request_hash = ?", ledger.KindDecision, policy.Approval, h)
+	if err != nil || len(rows) == 0 {
+		return "", err
+	}
+	id := rows[len(rows)-1].ApprovalID
+	used, err := g.consumed(id)
+	if err != nil || used {
+		return "", err
+	}
+	return id, nil
+}
+
 // pendingID reuses the id of an earlier, unused request for h, so retries
 // before approval do not pile up new ids.
 func (g *Guard) pendingID(h string) (string, error) {
-	rows, err := g.Ledger.Query("decision = ? AND request_hash = ?", policy.Approval, h)
-	if err != nil {
-		return "", err
-	}
-	if n := len(rows); n > 0 {
-		id := rows[n-1].ApprovalID
-		used, err := g.consumed(id)
-		if err != nil {
-			return "", err
-		}
-		if !used {
-			return id, nil
-		}
+	id, err := g.openRequest(h)
+	if err != nil || id != "" {
+		return id, err
 	}
 	if g.NewID != nil {
 		return g.NewID()
@@ -177,7 +212,7 @@ func (g *Guard) Approve(id, by string) (approval.Record, error) {
 	if !approverRe.MatchString(by) {
 		return approval.Record{}, errors.New("--by must be 1 to 100 letters, digits, spaces or . _ @ + -")
 	}
-	pend, err := g.Ledger.Query("decision = ? AND approval_id = ?", policy.Approval, id)
+	pend, err := g.Ledger.Query("kind = ? AND decision = ? AND approval_id = ?", ledger.KindDecision, policy.Approval, id)
 	if err != nil {
 		return approval.Record{}, err
 	}
@@ -216,9 +251,9 @@ func (g *Guard) Approve(id, by string) (approval.Record, error) {
 
 // Pending lists requests waiting for an approval, oldest first.
 func (g *Guard) Pending() ([]ledger.Entry, error) {
-	rows, err := g.Ledger.Query(`decision = ? AND approval_id NOT IN (
+	rows, err := g.Ledger.Query(`kind = ? AND decision = ? AND approval_id NOT IN (
 		SELECT approval_id FROM ledger WHERE kind = ? OR (kind = ? AND decision = ?))`,
-		policy.Approval, ledger.KindApproval, ledger.KindDecision, policy.Allow)
+		ledger.KindDecision, policy.Approval, ledger.KindApproval, ledger.KindDecision, policy.Allow)
 	if err != nil {
 		return nil, err
 	}
@@ -292,4 +327,18 @@ func VerifyRows(rows []ledger.Entry, key []byte) Check {
 		}
 	}
 	return c
+}
+
+// RecordQuery appends a query row: a check an agent asked for (through the
+// MCP server, named in via) and the answer it got. It is the only write a
+// query makes, and only when the policy turns query recording on.
+func (g *Guard) RecordQuery(c Call, res Result, via string) error {
+	detail, _ := json.Marshal(map[string]string{"via": via}) // a string map: cannot fail
+	_, err := g.Ledger.Append(ledger.Entry{
+		Kind: ledger.KindQuery, Decision: res.Outcome, Actor: c.Actor, Tool: c.Tool,
+		Command: str(c.Input, "command"), Path: str(c.Input, "file_path", "notebook_path", "path"), Cwd: c.Cwd,
+		Rule: res.Rule, Reason: res.Reason, ApprovalID: res.ApprovalID,
+		RequestHash: RequestHash(c.Tool, c.Cwd, c.Input), Detail: string(detail),
+	})
+	return err
 }

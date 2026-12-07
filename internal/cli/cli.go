@@ -17,6 +17,7 @@ import (
 	"github.com/pigfox/pigfox-guard/internal/evidence"
 	"github.com/pigfox/pigfox-guard/internal/guard"
 	"github.com/pigfox/pigfox-guard/internal/ledger"
+	"github.com/pigfox/pigfox-guard/internal/mcp"
 	"github.com/pigfox/pigfox-guard/internal/policy"
 )
 
@@ -52,6 +53,7 @@ Usage:
   pigfox-guard init [--dir DIR]
   pigfox-guard check [--dir DIR] [--cwd DIR] [--write] "<command or path>"
   pigfox-guard hook [--dir DIR] [--passthrough]       (Claude Code PreToolUse hook)
+  pigfox-guard mcp [--dir DIR] [--cwd DIR]            (read-only MCP server on stdio)
   pigfox-guard approve <approval-id> --by <name> [--dir DIR]
   pigfox-guard pending [--dir DIR]
   pigfox-guard record --kind merge|deploy --repo <repo> --sha <sha> [--ref R] [--env E] [--actor A] [--note N] [--dir DIR]
@@ -78,7 +80,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	cmds := map[string]func(env, []string) int{
 		"init": cmdInit, "check": cmdCheck, "hook": cmdHook, "approve": cmdApprove,
-		"pending": cmdPending, "record": cmdRecord, "verify": cmdVerify, "evidence": cmdEvidence,
+		"pending": cmdPending, "mcp": cmdMCP, "record": cmdRecord, "verify": cmdVerify, "evidence": cmdEvidence,
 	}
 	switch args[0] {
 	case "version", "--version":
@@ -357,6 +359,50 @@ func cmdHook(e env, args []string) int {
 	enc := json.NewEncoder(e.stdout)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(hookOutput{hookSpecific{"PreToolUse", res.Outcome, "pigfox-guard: " + res.Reason}})
+	return 0
+}
+
+// ---- mcp ----
+
+// openForMCP loads the state directory for one MCP tool call. The ledger
+// is opened read-only unless the policy asks for query rows.
+func openForMCP(state string) (*guard.Guard, error) {
+	p, err := loadPolicy(state)
+	if err != nil {
+		return nil, err
+	}
+	key, err := approval.LoadKey(filepath.Join(state, KeyFile))
+	if err != nil {
+		return nil, err
+	}
+	open := ledger.OpenReadOnly
+	if p.RecordQueries {
+		open = ledger.Open
+	}
+	l, err := open(filepath.Join(state, LedgerFile))
+	if err != nil {
+		return nil, err
+	}
+	l.SetClock(Now)
+	return &guard.Guard{Policy: p, Ledger: l, Key: key, Now: Now}, nil
+}
+
+func cmdMCP(e env, args []string) int {
+	fs := newFlags(e, "mcp")
+	dir := stateFlag(fs)
+	cwd := fs.String("cwd", "", "default working directory for checks")
+	if _, err := parse(fs, args); err != nil {
+		return ExitUsage
+	}
+	wd := cwdOr(*cwd)
+	state, err := findStateDir(*dir, wd)
+	if err != nil {
+		return fail(e, err)
+	}
+	srv := &mcp.Server{Open: func() (*guard.Guard, error) { return openForMCP(state) }, Cwd: wd, Version: Version}
+	if err := srv.Serve(e.stdin, e.stdout); err != nil {
+		return fail(e, err)
+	}
 	return 0
 }
 

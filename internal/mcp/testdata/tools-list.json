@@ -1,0 +1,107 @@
+{
+  "id": 2,
+  "jsonrpc": "2.0",
+  "result": {
+    "tools": [
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Checks a shell command against this project's pigfox-guard policy without running it. Returns decision allow, deny or needs_approval (approval \"confirm\": the person at the keyboard is asked; \"signed\": a person must sign an approval first), with the policy rule and reason.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "description": "The exact command line you intend to run.",
+              "type": "string"
+            },
+            "cwd": {
+              "description": "Directory the command or path is relative to. Defaults to the server's working directory; a relative value is joined to it.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        },
+        "name": "check_command",
+        "title": "Am I allowed to run this command?"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Checks a file read (the Read tool) or write (Write and Edit) against the policy's writable and forbidden paths without touching the file.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "cwd": {
+              "description": "Directory the command or path is relative to. Defaults to the server's working directory; a relative value is joined to it.",
+              "type": "string"
+            },
+            "intent": {
+              "description": "read or write.",
+              "enum": [
+                "read",
+                "write"
+              ],
+              "type": "string"
+            },
+            "path": {
+              "description": "The file path.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "intent"
+          ],
+          "type": "object"
+        },
+        "name": "check_path",
+        "title": "Am I allowed to read or write this path?"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Lists calls that were held for a signed human approval and are not yet approved, oldest first.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "name": "list_approvals_needed",
+        "title": "Requests waiting for a human approval"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Recomputes the ledger's hash chain and checks every approval signature. Returns ok, the row count and the head hash.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "name": "verify_ledger",
+        "title": "Verify the audit ledger"
+      }
+    ]
+  }
+}

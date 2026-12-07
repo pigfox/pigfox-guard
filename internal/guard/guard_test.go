@@ -270,9 +270,21 @@ func TestStoreErrors(t *testing.T) {
 			_, err := g.Evaluate(bash(dir, "git status"))
 			return err
 		}},
+		{"check needing approval", func(g *Guard, dir, _ string) error {
+			_, err := g.Check(bash(dir, "git push origin main"))
+			return err
+		}},
 		{"evaluate needing approval", push},
+		{"check pending", func(g *Guard, dir, _ string) error {
+			_, err := g.Check(bash(dir, "git push origin main"))
+			return err
+		}},
 		{"evaluate retry", push},
 		{"approve", approve},
+		{"check approved", func(g *Guard, dir, _ string) error {
+			_, err := g.Check(bash(dir, "git push origin main"))
+			return err
+		}},
 		{"evaluate approved", push},
 		{"approve used", func(g *Guard, dir, id string) error {
 			err := approve(g, dir, id)
@@ -324,4 +336,74 @@ func lastApprovalID(s Store) string {
 		return ""
 	}
 	return rows[len(rows)-1].ApprovalID
+}
+
+func TestCheckWritesNothing(t *testing.T) {
+	g, _, dir := newGuard(t)
+	push := bash(dir, "git push origin main")
+	count := func() int { rows, _ := g.Ledger.Query(""); return len(rows) }
+	for _, c := range []struct {
+		call    Call
+		outcome string
+	}{
+		{bash(dir, "git status"), policy.Allow},
+		{bash(dir, "curl example.com"), policy.Deny},
+		{bash(dir, "go mod tidy"), policy.Ask},
+		{push, policy.Approval},
+	} {
+		res, err := g.Check(c.call)
+		if err != nil || res.Outcome != c.outcome || res.ApprovalID != "" {
+			t.Errorf("%v: %+v, %v", c.call.Input, res, err)
+		}
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("Check wrote %d rows", n)
+	}
+	r1, _ := g.Evaluate(push)
+	if res, _ := g.Check(push); res.Outcome != policy.Approval || res.ApprovalID != r1.ApprovalID {
+		t.Errorf("pending: %+v", res)
+	}
+	g.Approve(r1.ApprovalID, "Jane Doe")
+	n := count()
+	for i := 0; i < 2; i++ {
+		if res, _ := g.Check(push); res.Outcome != policy.Allow || res.ApprovalID != r1.ApprovalID || !strings.Contains(res.Reason, "would be used once") {
+			t.Errorf("approved: %+v", res)
+		}
+	}
+	if count() != n {
+		t.Error("Check wrote rows")
+	}
+	if r, _ := g.Evaluate(push); r.Outcome != policy.Allow {
+		t.Errorf("approval was used by Check: %+v", r)
+	}
+	// Used: Check no longer reports the old id.
+	if res, _ := g.Check(push); res.Outcome != policy.Approval || res.ApprovalID != "" {
+		t.Errorf("after use: %+v", res)
+	}
+}
+
+func TestRecordQuery(t *testing.T) {
+	g, _, dir := newGuard(t)
+	c := bash(dir, "git push origin main")
+	c.Actor = "mcp"
+	res, _ := g.Check(c)
+	if err := g.RecordQuery(c, res, "check_command"); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := g.Ledger.Query("")
+	if len(rows) != 1 || rows[0].Kind != ledger.KindQuery || rows[0].Decision != policy.Approval || rows[0].Actor != "mcp" ||
+		rows[0].Detail != `{"via":"check_command"}` {
+		t.Fatalf("rows: %+v", rows)
+	}
+	// A query row is not a pending request.
+	if p, _ := g.Pending(); len(p) != 0 {
+		t.Errorf("pending: %+v", p)
+	}
+	if r, _ := g.Check(c); r.ApprovalID != "" {
+		t.Errorf("query row taken as a request: %+v", r)
+	}
+	g.Ledger = &failing{Store: g.Ledger, n: 1}
+	if err := g.RecordQuery(c, res, "x"); !errors.Is(err, errBoom) {
+		t.Errorf("append failure: %v", err)
+	}
 }
