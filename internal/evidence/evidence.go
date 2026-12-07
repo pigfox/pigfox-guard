@@ -103,6 +103,7 @@ type Criterion struct {
 
 // Report is the full evidence report.
 type Report struct {
+	Label      string         `json:"label,omitempty"`
 	Generated  string         `json:"generated"`
 	From       string         `json:"from"`
 	To         string         `json:"to"`
@@ -326,6 +327,9 @@ func WriteMarkdown(w io.Writer, r Report) error {
 	var b strings.Builder
 	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
 	p("# pigfox-guard evidence report\n\n")
+	if r.Label != "" {
+		p("> **%s**\n\n", cell(r.Label))
+	}
 	p("- Period: %s to %s (end exclusive)\n- Generated: %s\n- Ledger rows in period: %d\n\n", r.From, r.To, r.Generated, r.Rows)
 
 	p("## Ledger verification\n\n")

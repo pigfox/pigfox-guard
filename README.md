@@ -540,6 +540,20 @@ The mapping is a starting point for your own control narrative. It is
 **not** an auditor's opinion, and using pigfox-guard does not make anyone
 "SOC 2 compliant".
 
+`--label TEXT` prints a line at the top of the report (and a `label` field
+in JSON), for example the system's name or "DEMO".
+
+### Demo report
+
+[`examples/demo/report.md`](examples/demo/report.md) and
+[`report.json`](examples/demo/report.json) are a full report built from a
+synthetic, clearly labelled DEMO ledger: allowed and refused agent calls, a
+confirmation, a signed approval used once, three pull request merges (one
+approved with passing gates, one unapproved with a failed gate, one merged
+over a change request) and two deploys. `sh examples/demo/build.sh`
+rebuilds it from scratch with a fresh ledger; every name, repository and
+commit in it is made up.
+
 ## Limitations
 
 Read these before relying on pigfox-guard.
@@ -589,15 +603,45 @@ go vet ./...
 gofmt -l .
 go test -race -coverprofile=cover.out ./... && go tool cover -func=cover.out | tail -1
 go test ./internal/evidence -update   # regenerate the evidence golden files
+go test ./internal/mcp -update        # regenerate the MCP initialize and tools/list golden files
+sh examples/demo/build.sh             # rebuild the demo report
 ```
 
-The test suite holds statement coverage at 100%. It includes:
+Review the diff of any regenerated golden file before committing it.
+Dependencies stay minimal: the standard library, `gopkg.in/yaml.v3` and the
+pure-Go SQLite driver `modernc.org/sqlite`. The MCP server is written by
+hand on the standard library, without an SDK.
+
+| Package | What it does |
+|---|---|
+| `internal/shell` | parses a command line conservatively into simple commands |
+| `internal/policy` | loads the YAML policy and decides a tool call |
+| `internal/policy/policytest` | the bypass tables shared by the policy, hook and MCP tests |
+| `internal/guard` | ties the policy, approvals and ledger together (`Evaluate` for the hook, `Check` for MCP) |
+| `internal/ledger` | the append-only, hash-chained SQLite ledger and its schema migration |
+| `internal/approval` | HMAC-signed approval records and the key file |
+| `internal/ingest` | GitHub and CI exports to ledger rows |
+| `internal/anchor` | signed checkpoints of the chain head |
+| `internal/evidence` | the Markdown and JSON evidence report |
+| `internal/mcp` | the read-only MCP server |
+| `internal/cli` | the command line |
+
+The test suite holds statement coverage at 100% in every package. It
+includes:
 
 - table tests for bypass attempts: quoting tricks, `;`, `&&`, `$( )`,
   backticks, `bash -c`, `sh -c`, environment prefixes, `..` traversal and
-  symlinks;
+  symlinks, run through the policy, the hook and the MCP server alike;
 - a tamper test that drops the triggers, edits the SQLite file directly and
-  checks that `verify` catches the change.
+  checks that `verify` catches the change, and an anchor test that rewrites
+  the whole ledger with a recomputed chain and checks that
+  `anchor --verify` catches it;
+- an upgrade test that opens a version 1 ledger, upgrades it and verifies
+  the old rows;
+- MCP protocol tests: golden `initialize` and `tools/list`, malformed JSON,
+  unknown methods and tools, oversize lines, and a read-only ledger;
+- a hostile ingest payload (1 MiB fields, control characters, SQL-looking
+  text) that must be stored inert.
 
 ## License
 

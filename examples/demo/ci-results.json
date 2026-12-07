@@ -1,0 +1,57 @@
+[
+  {
+    "repo": "demo-org/demo-app",
+    "sha": "f15bb21e7c9363dc9d3c4582331ec80eb852ff3f",
+    "branch": "demo/add-rate-limit",
+    "pr": 101,
+    "run_id": "demo-run-1",
+    "actor": "demo-ci",
+    "gates": [
+      {
+        "name": "unit tests",
+        "result": "pass",
+        "finished_at": "2026-12-07T09:20:00Z"
+      },
+      {
+        "name": "lint",
+        "result": "pass",
+        "finished_at": "2026-12-07T09:21:00Z"
+      }
+    ]
+  },
+  {
+    "repo": "demo-org/demo-app",
+    "sha": "81a0b8f53256b4020567b8689030eca04b73bce1",
+    "branch": "demo/quick-fix",
+    "pr": 102,
+    "run_id": "demo-run-2",
+    "actor": "demo-ci",
+    "gates": [
+      {
+        "name": "unit tests",
+        "result": "fail",
+        "finished_at": "2026-12-07T11:05:00Z"
+      },
+      {
+        "name": "lint",
+        "result": "pass",
+        "finished_at": "2026-12-07T11:06:00Z"
+      }
+    ]
+  },
+  {
+    "repo": "demo-org/demo-app",
+    "sha": "efcdce192ba1237d942f6e869d3e992c6f0400f9",
+    "branch": "demo/docs",
+    "pr": 103,
+    "run_id": "demo-run-3",
+    "actor": "demo-ci",
+    "gates": [
+      {
+        "name": "unit tests",
+        "result": "pass",
+        "finished_at": "2026-12-07T12:10:00Z"
+      }
+    ]
+  }
+]

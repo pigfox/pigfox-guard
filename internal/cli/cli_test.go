@@ -298,8 +298,8 @@ func TestHookAndApproveFlow(t *testing.T) {
 		t.Errorf("verify --json: %+v", r)
 	}
 
-	r = run("", "evidence", "--dir", state, "--from", "2026-06-01", "--to", "2026-06-01")
-	for _, want := range []string{"# pigfox-guard evidence report", "| allow | 5 |", "Jane Doe", sha, "CC8.1", "not an auditor's opinion"} {
+	r = run("", "evidence", "--dir", state, "--from", "2026-06-01", "--to", "2026-06-01", "--label", "DEMO data")
+	for _, want := range []string{"# pigfox-guard evidence report", "> **DEMO data**", "| allow | 5 |", "Jane Doe", sha, "CC8.1", "not an auditor's opinion"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("evidence md lacks %q:\n%s", want, r.stdout)
 		}

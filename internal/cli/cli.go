@@ -62,7 +62,7 @@ Usage:
   pigfox-guard ingest github|ci <file.json|-> [--dir DIR]
   pigfox-guard verify [--dir DIR] [--json]
   pigfox-guard anchor [--verify] <checkpoint-file> [--dir DIR]
-  pigfox-guard evidence --from <date> --to <date> [--format md|json] [--out FILE] [--dir DIR]
+  pigfox-guard evidence --from <date> --to <date> [--format md|json] [--out FILE] [--label TEXT] [--dir DIR]
   pigfox-guard version
 
 The state directory (policy.yaml, key, ledger.db) is --dir, else
@@ -636,6 +636,7 @@ func cmdEvidence(e env, args []string) int {
 	to := fs.String("to", "", "end date, inclusive for a plain date")
 	format := fs.String("format", "md", "md or json")
 	out := fs.String("out", "", "write to this file instead of stdout")
+	label := fs.String("label", "", "a line printed at the top of the report, such as DEMO or a system name")
 	if _, err := parse(fs, args); err != nil {
 		return ExitUsage
 	}
@@ -657,6 +658,7 @@ func cmdEvidence(e env, args []string) int {
 			return fail(e, err)
 		}
 		r := evidence.Build(rows, g.Key, start.Format(ledger.TimeFormat), end.Format(ledger.TimeFormat), Now().UTC().Format(ledger.TimeFormat))
+		r.Label = *label
 		var b strings.Builder
 		if *format == "json" {
 			_ = evidence.WriteJSON(&b, r) // a strings.Builder does not fail

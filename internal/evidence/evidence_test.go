@@ -274,3 +274,14 @@ func TestChangeControlEdgeCases(t *testing.T) {
 		t.Errorf("change uses the payload time: %+v", r.Changes[0])
 	}
 }
+
+func TestLabel(t *testing.T) {
+	r := Build(nil, key, from, to, generated)
+	r.Label = "DEMO | synthetic"
+	var md, js bytes.Buffer
+	WriteMarkdown(&md, r)
+	WriteJSON(&js, r)
+	if !strings.Contains(md.String(), "# pigfox-guard evidence report\n\n> **DEMO \\| synthetic**\n\n") || !strings.Contains(js.String(), `"label": "DEMO | synthetic"`) {
+		t.Errorf("label:\n%s\n%s", md.String(), js.String())
+	}
+}
